@@ -40,11 +40,11 @@
 #define DOOM_INCLUDE_I_MEMORY_H_
 #include <stdint.h>
 
-#define RAM_PTR_BASE 0x3FFE8000UL   /* inicio da DRAM do ESP8266 */
+#define RAM_PTR_BASE 0x3FFE8000UL   /* start of ESP8266 DRAM */
 #define RAM_PTR_END  0x40000000UL
 #define SEQRAM_PTR_BASE 0xA0000000UL
 #define EXT_FLASH_BASE 0x90000000
-#define FLASH_PTR_BASE 0x40000000UL  /* flash mapeada: 0x40200000.. */
+#define FLASH_PTR_BASE 0x40000000UL  /* mapped flash: 0x40200000.. */
 #define PACKED_MEMORY_ADDRESS0 0x3FC00000UL
 #define PACKED_MEMORY_ADDRESS1 SEQRAM_PTR_BASE
 #define PACKED_MEMORY_ADDRESS2 EXT_FLASH_BASE
@@ -80,7 +80,7 @@ static inline void* getLongPtr(unsigned short shortPointer)
 }
 static inline unsigned short getShortPtr(void *longPtr)
 {
-    if (!longPtr)          /* port ESP8266: NULL precisa continuar 0 (a RAM nao comeca no 0) */
+    if (!longPtr)          /* ESP8266 port: NULL must stay 0 (RAM doesn't start at 0) */
         return 0;
 
     if ((unsigned int) longPtr & 0x80000000)

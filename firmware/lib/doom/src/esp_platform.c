@@ -1,4 +1,4 @@
-/* Camada de plataforma do MG21DOOM para o relogio (ESP8266). */
+/* MG21DOOM platform layer for the clock (ESP8266). */
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -15,8 +15,8 @@
 #include "i_memory.h"
 #include "spiFlashDual.h"
 #include "g_game.h"
-#define MENU_FIGURAS_IMPL
-#include "menu_figuras.h"
+#define MENU_GRAPHICS_IMPL
+#include "menu_graphics.h"
 #include "p_mobj.h"
 #include "d_player.h"
 #include <c_types.h>
@@ -29,15 +29,15 @@ extern void InitGlobals(void);
 extern int pc_zone_peak(void);
 extern char _irom0_text_end;
 
-/* ---- mapa da flash (4 MB) ----
-   0x000000 firmware (ate 640 KB) | 0x0A0000..0x0FFFFF cache de dados do motor (mapeada em 0x402A0000)
-   0x100000..        WAD: [tamanho][WAD]  | 0x3FA000 save (sem uso) | 0x3FB000.. SDK */
+/* ---- flash map (4 MB) ----
+   0x000000 firmware (up to 640 KB) | 0x0A0000..0x0FFFFF engine data cache (mapped at 0x402A0000)
+   0x100000..        WAD: [size][WAD]  | 0x3FA000 save (unused) | 0x3FB000.. SDK */
 #define WAD_PHYS        0x100000u
 #define CACHE_PHYS      0x0A0000u
 uint32_t esp_flash_cache_base = 0x40200000u + CACHE_PHYS;
 uint32_t esp_flash_cache_size = 0x100000u - CACHE_PHYS;
 
-unsigned esp_visplane_steals = 0;   /* visplanes reaproveitados por falta de zona (r_fast_stuff.c) */
+unsigned esp_visplane_steals = 0;   /* visplanes reused because the zone ran out (r_fast_stuff.c) */
 
 /* ---- log ---- */
 static int log_on = 1, log_until = 100;
@@ -53,8 +53,8 @@ static void logf_force(const char *fmt, ...) {
   if (n > (int)sizeof b - 1) n = sizeof b - 1; glue_log(b, n);
 }
 
-/* ---- leitura do WAD ("flash externa" do MG21) ---- */
-uint32_t esp_rb_addr = 0x80000000u, esp_cur = 0;   /* longe de qualquer cursor: forca a 1a leitura */
+/* ---- WAD reads (the MG21 "external flash") ---- */
+uint32_t esp_rb_addr = 0x80000000u, esp_cur = 0;   /* far from any cursor: forces the first read */
 uint8_t esp_rb[ESP_RB_SIZE] __attribute__((aligned(4)));
 static uint32_t wad_reads = 0;
 void esp_rb_fill(uint32_t addr) {
@@ -82,43 +82,43 @@ void *spiFlashGetDataDual(void *dest, int len) {
 uint32_t spiFlashSetAddress(uint32_t a) { return setSpiFlashAddressDualContinuousRead(a); }
 void *spiFlashGetData(void *d, unsigned int l) { return spiFlashGetDataDual(d, l); }
 
-/* ---- flash "interna": area de cache mapeada, gravada pelo motor ---- */
+/* ---- "internal" flash: mapped cache area, written by the engine ---- */
 static uint32_t flash_erases = 0, flash_words = 0, flash_bad = 0;
 void esp_flash_erase_block(uint32_t addr) {
   uint32_t phys = addr - 0x40200000u;
-  if (phys < CACHE_PHYS || phys >= 0x100000u) { logf_force("[doom] erase fora da area 0x%08x\n", addr); while (1); }
+  if (phys < CACHE_PHYS || phys >= 0x100000u) { logf_force("[doom] erase outside the cache area 0x%08x\n", addr); while (1); }
   spi_flash_erase_sector(phys / 4096); spi_flash_erase_sector(phys / 4096 + 1);
   flash_erases++; glue_wdt();
 }
 void esp_flash_program_word(uint32_t addr, uint32_t word) {
   uint32_t phys = addr - 0x40200000u;
-  if (phys < CACHE_PHYS || phys >= 0x100000u) { logf_force("[doom] escrita fora da area 0x%08x\n", addr); while (1); }
+  if (phys < CACHE_PHYS || phys >= 0x100000u) { logf_force("[doom] write outside the cache area 0x%08x\n", addr); while (1); }
   uint32_t w = word;
   spi_flash_write(phys, &w, 4);
   flash_words++;
-  if (*(volatile uint32_t *)addr != word && flash_bad++ < 5) logf_force("[doom] flash leu 0x%08x apos gravar 0x%08x em 0x%08x\n", *(volatile uint32_t *)addr, word, addr);
+  if (*(volatile uint32_t *)addr != word && flash_bad++ < 5) logf_force("[doom] flash read 0x%08x after writing 0x%08x at 0x%08x\n", *(volatile uint32_t *)addr, word, addr);
   if ((flash_words & 1023) == 0) glue_wdt();
 }
 
-/* ---- pilha grande para a logica do jogo (como no original) ---- */
+/* ---- big stack for the game logic (as in the original) ---- */
 uint8_t displayBuffer[DISPLAY_BLOCK_ROWS * SCREENWIDTH_PHYSICAL] __attribute__((aligned(16)));
 void esp_run_on_big_stack(void (*fn)(void)) { esp_switch_stack(fn, displayBuffer + sizeof(displayBuffer) - 16); }
 
-/* ---- audio: desligado ---- */
+/* ---- audio: disabled ---- */
 int16_t *audioBuffer; soundChannel_t soundChannels[MAX_CHANNELS];
 void initPwmAudio(void) {} void updateSound(void) {} void muteSound(void) {}
 
-/* ---- tempo ---- */
+/* ---- time ---- */
 static uint32_t us_last = 0; static uint64_t us_total = 0;
 static uint64_t now_us(void) { uint32_t u = glue_micros(); us_total += (uint32_t)(u - us_last); us_last = u; return us_total; }
 unsigned int I_GetTimeDeciMicrosecs(void) { return (unsigned int)(now_us() * 10); }
 unsigned int I_GetTime(void) { glue_wdt(); return (unsigned int)(now_us() * TICRATE / 1000000ULL); }
 void I_Init(void) { if (!(nomusicparm && nosfxparm)) I_InitSound(); }
 
-/* ---- entrada ----
-   Controle pela serial: o PC manda pacotes de 3 bytes com as teclas apertadas (bits = KEYD_*):
-   0x80 | bits 0-6, bits 7-13, bits 14-15 + (bit 2 = esconder hora e clima).
-   Sem pacote nenhum desde o boot: jogador automatico. */
+/* ---- input ----
+   Control over serial: the PC sends 3-byte packets with the keys held down (bits = KEYD_*):
+   0x80 | bits 0-6, bits 7-13, bits 14-15 + (bit 2 = hide time and weather).
+   No packet at all since boot: automatic player. */
 int glue_serial_read(void);
 void info_tick(int hide, int ctrl_age_s);
 static int frames = 0;
@@ -136,18 +136,18 @@ static void read_serial_keys(void) {
       st = 0; manual = 1; last_pkt_us = glue_micros();
     }
   }
-  if (manual && glue_micros() - last_pkt_us > 1500000u) manual_keys = 0;   /* PC parou de mandar: solta tudo */
-  if (manual && glue_micros() - last_pkt_us > 5000000u) info_hide = 0;     /* programa fechado: hora e clima voltam */
+  if (manual && glue_micros() - last_pkt_us > 1500000u) manual_keys = 0;   /* PC stopped sending: release everything */
+  if (manual && glue_micros() - last_pkt_us > 5000000u) info_hide = 0;     /* program closed: time and weather come back */
 }
-/* ---- modo enfeite (sem controle conectado) ----
-   Comeca sozinho uma fase, joga com invencibilidade, nunca fica parado:
-   se nao sai do lugar, vira e aperta "usar" (abre portas); a cada 4 minutos recomeca a fase.
-   Menus abertos sao fechados e telas de fim de fase sao passadas. */
+/* ---- attract mode (no controller connected) ----
+   Starts a level by itself, plays invincible, never stands still:
+   if it doesn't move, it turns and presses "use" (opens doors); every 4 minutes it restarts the level.
+   Open menus are closed and end-of-level screens are skipped. */
 #ifndef ATTRACT_LEVEL_MS
-#define ATTRACT_LEVEL_MS (4u * 60 * 1000)   /* troca de fase a cada 4 min */
+#define ATTRACT_LEVEL_MS (4u * 60 * 1000)   /* change level every 4 min */
 #endif
-/* So o E1M1 cabe na RAM: o E1M3 pede ~53 KB de zona na carga (medido no simulador), o relogio tem ~30 KB.
-   O modo enfeite recomeca o E1M1 a cada 4 min, para a cena nunca ficar parada. */
+/* Only E1M1 fits in RAM: E1M3 needs ~53 KB of zone at load time (measured in the simulator), the clock has ~30 KB.
+   Attract mode restarts E1M1 every 4 min so the scene never goes stale. */
 static const uint8_t attract_maps[] = { 1 };
 #define ATTRACT_NMAPS (sizeof attract_maps / sizeof attract_maps[0])
 static int attract_god = 0;
@@ -168,19 +168,19 @@ static uint16_t attract_keys(void) {
   uint32_t now = glue_micros() / 1000;          /* ms */
   uint16_t k = 0;
   if (!t_state) t_state = now;
-  if (_g->menuactive) { if ((now / 300) % 2) k |= 1 << KEYD_MENU; return k; }   /* fecha o menu */
+  if (_g->menuactive) { if ((now / 300) % 2) k |= 1 << KEYD_MENU; return k; }   /* close the menu */
   if (_g->gamestate != GS_LEVEL || !_g->player.mo) {
     was_level = 0;
     if (_g->gamestate == GS_DEMOSCREEN) { if (now - t_state > 4000) { attract_start(map_idx); t_state = now; } }
-    else if ((now / 400) % 2) k |= 1 << KEYD_FIRE;      /* passa a tela de fim de fase */
+    else if ((now / 400) % 2) k |= 1 << KEYD_FIRE;      /* skip the end-of-level screen */
     return k;
   }
   if (!was_level) { was_level = 1; t_level = now; t_check = now; t_turn_end = 0; lx = _g->player.mo->x; ly = _g->player.mo->y;
                     for (unsigned i = 0; i < ATTRACT_NMAPS; i++) if (attract_maps[i] == _g->gamemap) map_idx = i; }
   _g->player.cheats |= CF_GODMODE; attract_god = 1;
   if (_g->player.playerstate == PST_DEAD) { if ((now / 500) % 2) k |= 1 << KEYD_USE; return k; }
-  if (now - t_level > ATTRACT_LEVEL_MS) { map_idx = (map_idx + 1) % ATTRACT_NMAPS; logf_force("[doom] enfeite: recomecando E1M%d\n", attract_maps[map_idx]); log_on = 1; log_until = frames + 60; attract_start(map_idx); t_level = now; }
-  if (now - t_check > 1200) {                   /* andou menos de 24 unidades em 1,2 s: travado */
+  if (now - t_level > ATTRACT_LEVEL_MS) { map_idx = (map_idx + 1) % ATTRACT_NMAPS; logf_force("[doom] attract: restarting E1M%d\n", attract_maps[map_idx]); log_on = 1; log_until = frames + 60; attract_start(map_idx); t_level = now; }
+  if (now - t_check > 1200) {                   /* moved less than 24 units in 1.2 s: stuck */
     fixed_t dx = _g->player.mo->x - lx, dy = _g->player.mo->y - ly;
     if (dx < 0) dx = -dx; if (dy < 0) dy = -dy;
     if (dx + dy < 24 * FRACUNIT && now > t_turn_end) { turn_dir = (rnd() & 1) ? KEYD_LEFT : KEYD_RIGHT; t_turn_end = now + 300 + rnd() % 700; }
@@ -203,10 +203,10 @@ void I_StartTic(void) {
   old = k;
 }
 
-/* ---- video: 160x128 indexado -> 240x192 RGB565 (escala 1,5) centrado na tela 240x240 ---- */
+/* ---- video: 160x128 indexed -> 240x192 RGB565 (1.5x scale) centered on the 240x240 screen ---- */
 static uint16_t pal565[256];
 static int cur_pal = -1;
-static uint8_t line[240] __attribute__((aligned(4)));   /* meia linha da tela */
+static uint8_t line[240] __attribute__((aligned(4)));   /* half a screen line */
 static uint32_t t_frame = 0, t_push = 0;
 boolean I_StartDisplay(void) { _g->screens[0].data = displayBuffer; drawvars.byte_topleft = displayBuffer; return true; }
 void I_SetPalette(int pal) { _g->newpal = pal; }
@@ -216,56 +216,56 @@ static void build_palette(int pal) {
   for (int i = 0; i < 256; i++) {
     uint8_t r = flash_u8(src + 3 * i), g = flash_u8(src + 3 * i + 1), b = flash_u8(src + 3 * i + 2);
     uint16_t c = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
-    pal565[i] = (c >> 8) | (c << 8);        /* ja na ordem de bytes do SPI */
+    pal565[i] = (c >> 8) | (c << 8);        /* already in SPI byte order */
   }
   cur_pal = pal;
 }
-/* ---- camada de texto ----
-   O motor desenha em 160x128 e os textos do menu perdem metade das colunas. Os menus mandam o texto para ca
-   (esp_ovl_set) e ele e desenhado com a fonte 10x18 direto na resolucao da tela (area do Doom: 240x192),
-   numa caixa preta. As entradas valem por um quadro. */
+/* ---- text overlay ----
+   The engine draws at 160x128 and menu text loses half its columns. The menus send their text here
+   (esp_ovl_set) and it is drawn with the 10x18 font at native screen resolution (Doom area: 240x192),
+   in a black box. Entries last for one frame. */
 #define OVL_SLOTS 12
 #define OVL_CHARS 24
 uint16_t glue_font_row(int ch, int row);
-static struct { int16_t x, y; uint8_t n, color; int8_t img; char s[OVL_CHARS]; } ovl[OVL_SLOTS];   /* img >= 0: figura do menu */
+static struct { int16_t x, y; uint8_t n, color; int8_t img; char s[OVL_CHARS]; } ovl[OVL_SLOTS];   /* img >= 0: menu graphic */
 static uint8_t ovl_used = 0;
-static const uint16_t ovl_colors[] = {   /* RGB565 ja com bytes trocados para o SPI */
-  0xFFFF,                                  /* branco */
-  0xE0FF,                                  /* amarelo (item escolhido) */
-  0x00FC,                                  /* laranja-avermelhado (titulo) */
-  0x18C6,                                  /* cinza */
+static const uint16_t ovl_colors[] = {   /* RGB565, already byte-swapped for SPI */
+  0xFFFF,                                  /* white */
+  0xE0FF,                                  /* yellow (selected item) */
+  0x00FC,                                  /* reddish orange (title) */
+  0x18C6,                                  /* gray */
 };
 void esp_ovl_set(int slot, int x, int y, const char *str, int color) {
   if (slot < 0 || slot >= OVL_SLOTS) return;
   int n = 0; while (n < OVL_CHARS && str[n]) { ovl[slot].s[n] = str[n]; n++; }
-  if (x < 0) x = (240 - n * 10) / 2;     /* x < 0: centralizado */
+  if (x < 0) x = (240 - n * 10) / 2;     /* x < 0: centered */
   ovl[slot].x = x; ovl[slot].y = y; ovl[slot].n = n; ovl[slot].color = color; ovl[slot].img = -1;
   ovl_used = 1;
 }
-/* figura do menu (menu_figuras.bin na flash): x par, linhas com numero par de pixels, 0x0000 = transparente */
+/* menu graphic (menu_graphics.bin in flash): even x, rows with an even pixel count, 0x0000 = transparent */
 void esp_ovl_img(int slot, int x, int y, int img) {
   if (slot < 0 || slot >= OVL_SLOTS || img < 0 || img >= MI_COUNT) return;
   ovl[slot].x = x & ~1; ovl[slot].y = y; ovl[slot].img = img; ovl[slot].n = 1; ovl_used = 1;
 }
 static void ovl_compose_img(uint16_t *l, int dy, int xh, int k) {
-  const menu_fig_t *f = &menu_figs[ovl[k].img];
+  const menu_gfx_t *f = &menu_gfx[ovl[k].img];
   int w = f->w, h = f->h, stride = (w + 1) & ~1;
   int r = dy - ovl[k].y; if (r < 0 || r >= h) return;
   int a = ovl[k].x > xh ? ovl[k].x : xh, b = ovl[k].x + stride < xh + 120 ? ovl[k].x + stride : xh + 120;
   uint32_t buf[16];
   while (a < b) {
-    int n = b - a > 32 ? 32 : b - a;           /* n e par */
+    int n = b - a > 32 ? 32 : b - a;           /* n is even */
     spi_flash_read(MENU_PHYS + f->off + (uint32_t)(r * stride + (a - ovl[k].x)) * 2, buf, n * 2);
     const uint16_t *px = (const uint16_t *)buf;
     for (int i = 0; i < n; i++) if (px[i]) l[a - xh + i] = px[i];
     a += n;
   }
 }
-static void ovl_compose(uint16_t *l, int dy, int xh) {   /* meia linha: pixels xh..xh+119 */
+static void ovl_compose(uint16_t *l, int dy, int xh) {   /* half line: pixels xh..xh+119 */
   for (int k = 0; k < OVL_SLOTS; k++) {
     if (!ovl[k].n) continue;
     if (ovl[k].img >= 0) { ovl_compose_img(l, dy, xh, k); continue; }
-    int r = dy - ovl[k].y; if (r < -2 || r > 19) continue;          /* caixa com 2 px de margem em cima/embaixo */
+    int r = dy - ovl[k].y; if (r < -2 || r > 19) continue;          /* box with a 2 px margin above/below */
     int x0 = ovl[k].x - 3, x1 = ovl[k].x + ovl[k].n * 10 + 3;
     uint16_t fg = ovl_colors[ovl[k].color];
     for (int x = x0 < xh ? xh : x0; x < x1 && x < xh + 120; x++) {
@@ -299,12 +299,12 @@ void I_FinishUpdateBlock(void) {
   glue_wdt();
   if (draw_stopy >= 127) {
     frames++;
-    if (ovl_used) { for (int k = 0; k < OVL_SLOTS; k++) ovl[k].n = 0; ovl_used = 0; }   /* menus redesenham a cada quadro */
+    if (ovl_used) { for (int k = 0; k < OVL_SLOTS; k++) ovl[k].n = 0; ovl_used = 0; }   /* menus redraw every frame */
     info_tick(info_hide, manual ? (int)((glue_micros() - last_pkt_us) / 1000000u) : -1);
-    if (frames == log_until) log_on = 0;       /* para de logar depois de entrar no jogo (religa na troca de fase) */
+    if (frames == log_until) log_on = 0;       /* stop logging once in game (re-enabled on level change) */
     if (frames % 100 == 0) {
       uint32_t t = glue_micros(); uint32_t dt = t - t_frame; t_frame = t;
-      logf_force("[doom] quadro %d, E1M%d: %u.%02u fps (tela %u%%), zona pico %d, heap %u, wad %u leituras, flash %u apagadas %u palavras %u erros, visplanes reaproveitados %u\n",
+      logf_force("[doom] frame %d, E1M%d: %u.%02u fps (display %u%%), zone peak %d, heap %u, wad %u reads, flash %u erases %u words %u errors, visplanes reused %u\n",
         frames, _g->gamemap, (unsigned)(100000000ULL / dt), (unsigned)(10000000000ULL / dt % 100), (unsigned)(100ULL * t_push / dt), pc_zone_peak(), glue_free_heap(), wad_reads, flash_erases, flash_words, flash_bad, esp_visplane_steals);
       t_push = 0;
     }
@@ -316,25 +316,25 @@ void I_Error_Hook(void) { log_on = 1; }
 void glue_restart_to_doom(void);
 void esp_fatal(void) {
   log_on = 1;
-  logf_force("\n[doom] erro fatal no motor (zona pico %d de %u), chamado de %p, reiniciando direto no Doom\n", pc_zone_peak(), esp_zone_size, __builtin_return_address(0));
+  logf_force("\n[doom] fatal engine error (zone peak %d of %u), called from %p, rebooting straight into Doom\n", pc_zone_peak(), esp_zone_size, __builtin_return_address(0));
   glue_restart_to_doom();
   while (1) glue_wdt();
 }
 
 void doom_main_entry(void) {
-  logf_force("[doom] firmware termina em %p, cache de dados em 0x%08x (%u KB)\n", &_irom0_text_end, esp_flash_cache_base, esp_flash_cache_size / 1024);
-  if ((uint32_t)&_irom0_text_end > esp_flash_cache_base) { logf_force("[doom] ERRO: firmware invade a area de cache\n"); while (1) glue_wdt(); }
+  logf_force("[doom] firmware ends at %p, data cache at 0x%08x (%u KB)\n", &_irom0_text_end, esp_flash_cache_base, esp_flash_cache_size / 1024);
+  if ((uint32_t)&_irom0_text_end > esp_flash_cache_base) { logf_force("[doom] ERROR: firmware overlaps the cache area\n"); while (1) glue_wdt(); }
   uint32_t len; spi_flash_read(WAD_PHYS, &len, 4);
-  logf_force("[doom] WAD %u bytes, heap livre %u\n", len, glue_free_heap());
-  if (len > 0x2FA000) { logf_force("[doom] ERRO: WAD nao gravado\n"); while (1) glue_wdt(); }
-  /* zona na heap: no modo internet essa RAM fica para o Wi-Fi. Ate 30 KB, deixando ~768 B livres para o sistema. */
+  logf_force("[doom] WAD %u bytes, free heap %u\n", len, glue_free_heap());
+  if (len > 0x2FA000) { logf_force("[doom] ERROR: WAD not flashed\n"); while (1) glue_wdt(); }
+  /* zone on the heap: in internet mode this RAM goes to Wi-Fi. Up to 30 KB, leaving ~768 B free for the system. */
   extern uint8_t *staticZone; extern unsigned esp_zone_size; extern void *glue_alloc(unsigned); extern uint32_t glue_max_block(void);
   unsigned zs = MAX_STATIC_ZONE, blk = glue_max_block();
   if (blk < zs + 768) zs = (blk - 768) & ~63u;
   staticZone = glue_alloc(zs); esp_zone_size = zs;
-  logf_force("[doom] zona %u bytes (maior bloco livre era %u)\n", zs, blk);
-  if (!staticZone || zs < 26 * 1024) { logf_force("[doom] ERRO: sem RAM para a zona\n"); while (1) glue_wdt(); }
+  logf_force("[doom] zone %u bytes (largest free block was %u)\n", zs, blk);
+  if (!staticZone || zs < 26 * 1024) { logf_force("[doom] ERROR: not enough RAM for the zone\n"); while (1) glue_wdt(); }
   Z_Init(); InitGlobals();
-  logf_force("[doom] zona e globais ok, heap livre %u\n", glue_free_heap());
+  logf_force("[doom] zone and globals ok, free heap %u\n", glue_free_heap());
   D_DoomMain();
 }

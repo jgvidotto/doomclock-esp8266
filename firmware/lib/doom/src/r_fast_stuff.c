@@ -1,4 +1,4 @@
-void esp_fatal(void);   /* port relogio: em vez de travar para sempre, reinicia direto no Doom */
+void esp_fatal(void);   /* clock port: instead of hanging forever, reboot straight into Doom */
 /*  Doom Port on xMG21/Ikea Tradfri
  *  by Nicola Wrachien (next-hack in the comments)
  *
@@ -2128,8 +2128,8 @@ static visplane_t* new_visplane(unsigned hash)
         }
         else
         {
-            /* port relogio: zona cheia. Reaproveita o primeiro visplane de outra lista: um trecho de piso/teto
-               sai errado neste quadro, mas o jogo nao trava. */
+            /* clock port: zone is full. Reuse the first visplane from another list: a patch of floor/ceiling
+               is wrong for this frame, but the game doesn't hang. */
             for (unsigned h = 0; h < sizeof(_g->visplanes) / sizeof(_g->visplanes[0]) && !check; h++)
                 if (h != hash && _g->visplanes[h])
                 {

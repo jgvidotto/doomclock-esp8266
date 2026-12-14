@@ -1,4 +1,4 @@
-// Ponte entre o motor (C) e o Arduino: serial, tela ST7789, watchdog. Wi-Fi so no modo internet (info.cpp).
+// Bridge between the engine (C) and Arduino: serial, ST7789 display, watchdog. Wi-Fi only in internet mode (info.cpp).
 #include <Arduino.h>
 #include <SPI.h>
 extern "C" {
@@ -7,7 +7,7 @@ extern "C" {
 #define PIN_DC  0
 #define PIN_RST 2
 #define PIN_BL  5
-// escrita direta nos registradores de GPIO: digitalWrite puxaria o gerador de PWM (~580 B de RAM)
+// write the GPIO registers directly: digitalWrite would pull in the PWM generator (~580 B of RAM)
 static inline void pin_set(int pin, int v) { if (v) GPOS = 1u << pin; else GPOC = 1u << pin; }
 #define digitalWrite pin_set
 static inline void cmd(uint8_t c) { digitalWrite(PIN_DC, LOW); SPI.write(c); digitalWrite(PIN_DC, HIGH); }
@@ -42,11 +42,11 @@ void setup() {
   cmd(0x01); delay(150); cmd(0x11); delay(120);
   cmd(0x3A); dat(0x55); cmd(0x36); dat(0x00); cmd(0x21); cmd(0x13); cmd(0x29); delay(20);
   glue_lcd_fill(0);
-  digitalWrite(PIN_BL, LOW);     // luz de fundo acesa (pino invertido); sem PWM para economizar ~580 B de RAM
-  info_boot();         // modo internet: busca hora e clima e reinicia (nao volta). Modo Doom: volta aqui.
+  digitalWrite(PIN_BL, LOW);     // backlight on (inverted pin); no PWM, saves ~580 B of RAM
+  info_boot();         // internet mode: fetches time and weather and reboots (no return). Doom mode: returns here.
   wifi_set_opmode_current(NULL_MODE); wifi_fpm_set_sleep_type(MODEM_SLEEP_T); wifi_fpm_open(); wifi_fpm_do_sleep(0xFFFFFFF); delay(1);
-  Serial.printf("\n[doom] inicio, heap livre %u\n", ESP.getFreeHeap());
+  Serial.printf("\n[doom] start, free heap %u\n", ESP.getFreeHeap());
   ESP.wdtDisable();
-  doom_main_entry();   // nao retorna
+  doom_main_entry();   // does not return
 }
 void loop() {}

@@ -1,6 +1,6 @@
 .pio/
 __pycache__/
-# dados do jogo e dumps da flash nunca vao para o repositorio
+# game data and flash dumps never go into the repository
 *.wad
 *.bin
 *.png

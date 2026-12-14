@@ -1,4 +1,4 @@
-void esp_fatal(void);   /* port relogio: em vez de travar para sempre, reinicia direto no Doom */
+void esp_fatal(void);   /* clock port: instead of hanging forever, reboot straight into Doom */
 /*  Doom Port on xMG21/Ikea Tradfri
  *  by Nicola Wrachien (next-hack in the comments)
  *
@@ -113,7 +113,7 @@ typedef struct
 
 unsigned esp_zone_size;
 int z_fail_soft = 0;
-uint8_t *staticZone;   /* port ESP8266: reservada com malloc antes do Z_Init (o modo internet usa essa RAM) */
+uint8_t *staticZone;   /* ESP8266 port: allocated with malloc before Z_Init (internet mode uses this RAM) */
 
 memzone_t *mainzone;
 void* I_ZoneBase(int *size)
@@ -229,7 +229,7 @@ void* Z_Malloc2(int size, int tag, void **user, const char *sz)
         if (rover == start)
         {
             // scanned all the way around the list
-            if (z_fail_soft) return NULL;   /* port relogio: quem pediu trata a falta de memoria */
+            if (z_fail_soft) return NULL;   /* clock port: the caller handles running out of memory */
             printf("Z_Malloc: failed on allocation of %i bytes", size);
             esp_fatal();
         }

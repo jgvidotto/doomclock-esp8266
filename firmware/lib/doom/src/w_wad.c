@@ -1,4 +1,4 @@
-void esp_fatal(void);   /* port relogio: em vez de travar para sempre, reinicia direto no Doom */
+void esp_fatal(void);   /* clock port: instead of hanging forever, reboot straight into Doom */
 /*  Doom Port on xMG21/Ikea Tradfri
  *  by Nicola Wrachien (next-hack in the comments)
  *
@@ -255,7 +255,7 @@ void* writeBufferToFlashRegion(void *buffer, int size, uint8_t flashRegion, bool
     {
         address = (uint32_t*) (FLASH_ADDRESS + currentLevelFlashOffset + ((currentImmutableFlashOffset + FLASH_BLOCK_SIZE - 1) & ~(FLASH_BLOCK_SIZE - 1)));
     }
-    const uint8_t *s = buffer;   /* port ESP8266: origem pode estar desalinhada */
+    const uint8_t *s = buffer;   /* ESP8266 port: source may be unaligned */
     uint32_t *d = address;
     for (int i = 0; i < size / 4; i++)
     {

@@ -960,20 +960,20 @@ void M_StartControlPanel(void)
 // killough 9/29/98: Significantly reformatted source
 //
 
-/* port relogio: textos dos menus em fonte nitida, na resolucao da tela (ver esp_ovl_set em esp_platform.c).
-   Coordenadas fisicas na area do Doom (240x192). */
+/* clock port: menu text in a sharp font, at screen resolution (see esp_ovl_set in esp_platform.c).
+   Physical coordinates in the Doom area (240x192). */
 void esp_ovl_set(int slot, int x, int y, const char *str, int color);
-#include "menu_figuras.h"
+#include "menu_graphics.h"
 void esp_ovl_img(int slot, int x, int y, int img);
-static int esp_fig(const char *lump)
+static int esp_menu_gfx(const char *lump)
 {
     for (int i = 0; i < MI_COUNT; i++)
-        if (!strcmp(lump, menu_fig_names[i])) return i;
+        if (!strcmp(lump, menu_gfx_names[i])) return i;
     return -1;
 }
 
-/* Menus com as figuras originais do Doom em tamanho real (mkmenu.py). Coordenadas na area do Doom (240x192).
-   Slots: 0-1 titulos, 2-6 itens, 7-8 valores (ON/OFF), 9 caveira, 10 brilho (texto). */
+/* Menus with the original Doom graphics at full size (mkmenu.py). Coordinates in the Doom area (240x192).
+   Slots: 0-1 titles, 2-6 items, 7-8 values (ON/OFF), 9 skull, 10 brightness (text). */
 static boolean esp_text_menu(void)
 {
     int t1 = -1, t2 = -1, ty, iy;
@@ -981,20 +981,20 @@ static boolean esp_text_menu(void)
     else if (currentMenu == &EpiDef || currentMenu == &EpiDef3) { t1 = MI_EPISOD; ty = 20; iy = 56; }
     else if (currentMenu == &NewDef) { t1 = MI_NEWG; t2 = MI_SKILL; ty = 6; iy = 60; }
     else if (currentMenu == &OptionsDef) { t1 = MI_OPTTTL; ty = 10; iy = 56; }
-    else return false;                                                    /* load/save/volume: desenho original */
+    else return false;                                                    /* load/save/volume: original drawing */
     int y = ty;
-    if (t1 >= 0) { esp_ovl_img(0, (240 - menu_figs[t1].w) / 2, y, t1); y += menu_figs[t1].h + 4; }
-    if (t2 >= 0) { esp_ovl_img(1, (240 - menu_figs[t2].w) / 2, y, t2); }
+    if (t1 >= 0) { esp_ovl_img(0, (240 - menu_gfx[t1].w) / 2, y, t1); y += menu_gfx[t1].h + 4; }
+    if (t2 >= 0) { esp_ovl_img(1, (240 - menu_gfx[t2].w) / 2, y, t2); }
     int n = currentMenu->numitems < 5 ? currentMenu->numitems : 5;
     int fig[5], val[5], maxw = 0;
     for (int i = 0; i < n; i++)
     {
         const char *nm = currentMenu->menuitems[i].name;
-        fig[i] = esp_fig(nm); val[i] = -1;
+        fig[i] = esp_menu_gfx(nm); val[i] = -1;
         if (!strcmp(nm, "M_MESSG")) val[i] = _g->showMessages ? MI_MSGON : MI_MSGOFF;
         if (!strcmp(nm, "M_ARUN")) val[i] = _g->alwaysRun ? MI_MSGON : MI_MSGOFF;
-        int w = fig[i] >= 0 ? menu_figs[fig[i]].w : 0;
-        if (val[i] >= 0) w += 8 + menu_figs[val[i]].w;
+        int w = fig[i] >= 0 ? menu_gfx[fig[i]].w : 0;
+        if (val[i] >= 0) w += 8 + menu_gfx[val[i]].w;
         if (!strcmp(nm, "M_GAMMA")) w += 8 + 10;
         if (w > maxw) maxw = w;
     }
@@ -1005,7 +1005,7 @@ static boolean esp_text_menu(void)
         if (fig[i] < 0) continue;
         int fy = iy + i * 18;
         esp_ovl_img(2 + i, x0, fy, fig[i]);
-        int vx = x0 + menu_figs[fig[i]].w + 8;
+        int vx = x0 + menu_gfx[fig[i]].w + 8;
         if (val[i] >= 0) esp_ovl_img(7 + (i & 1), vx, fy + 2, val[i]);
         if (!strcmp(currentMenu->menuitems[i].name, "M_GAMMA"))
         {
@@ -1021,7 +1021,7 @@ void M_Drawer(void)
 {
     if (_g->messageToPrint)
     {
-        /* mensagens (ex.: confirmar fim de jogo): linhas centralizadas em fonte nitida */
+        /* messages (e.g. confirm end game): centered lines in a sharp font */
         const char *p = messageString; int line = 0;
         while (*p && line < 3)
         {

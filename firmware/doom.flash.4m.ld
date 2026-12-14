@@ -10,7 +10,7 @@ MEMORY
 {
   dport0_0_seg :                        org = 0x3FF00000, len = 0x10
   dram0_0_seg :                         org = 0x3FFE8000, len = 0x14000
-  irom0_0_seg :                         org = 0x40201010, len = 0x9eff0  /* Doom: firmware limitado a 640 KB; o resto do 1o MB e cache de dados */
+  irom0_0_seg :                         org = 0x40201010, len = 0x9eff0  /* Doom: firmware limited to 640 KB; the rest of the first MB is the data cache */
 }
 
 PROVIDE ( _FS_start = 0x405FB000 );

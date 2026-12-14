@@ -1,12 +1,12 @@
 #ifndef SPIFLASHDUAL_ESP_H
 #define SPIFLASHDUAL_ESP_H
-/* "Flash externa" do MG21 = area do WAD na propria flash do ESP8266, lida com spi_flash_read e um buffer. */
+/* MG21 "external flash" = the WAD area in the ESP8266's own flash, read with spi_flash_read and a buffer. */
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
 #define ESP_RB_SIZE 64
-extern uint32_t esp_rb_addr;            /* endereco (offset no WAD) do 1o byte do buffer */
-extern uint32_t esp_cur;                /* cursor atual */
+extern uint32_t esp_rb_addr;            /* address (WAD offset) of the first byte in the buffer */
+extern uint32_t esp_cur;                /* current cursor */
 extern uint8_t  esp_rb[ESP_RB_SIZE];
 void esp_rb_fill(uint32_t addr);
 uint32_t setSpiFlashAddressDualContinuousRead(uint32_t address);

@@ -1,4 +1,4 @@
-/* Roda fn(void) numa pilha nova (a2 = fn, a3 = topo da pilha). ABI call0 do ESP8266. */
+/* Runs fn(void) on a new stack (a2 = fn, a3 = top of stack). ESP8266 call0 ABI. */
     .section .irom0.text
     .align 4
     .global esp_switch_stack

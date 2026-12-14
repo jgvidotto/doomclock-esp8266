@@ -1,11 +1,11 @@
-// Hora, data e clima nas faixas pretas da tela (y 0-23 e 216-239), em volta do Doom.
+// Time, date and weather in the black bands of the screen (y 0-23 and 216-239), around Doom.
 //
-// O Wi-Fi nao cabe na RAM junto com o Doom, entao o relogio alterna entre dois modos:
-//  - modo internet (ao ligar, e a cada 30 min): conecta na rede salva, pega o clima de Londrina
-//    no Open-Meteo e a hora pelo cabecalho Date da mesma resposta, guarda tudo na memoria RTC
-//    (sobrevive a reinicio) e reinicia;
-//  - modo Doom: sem Wi-Fi, conta a hora pelo relogio interno a partir do que ficou na RTC.
-// Com o controle do PC em uso, a atualizacao de 30 min espera o jogo ficar parado.
+// Wi-Fi doesn't fit in RAM together with Doom, so the clock alternates between two modes:
+//  - internet mode (at power-on, and every 30 min): joins the saved network, gets the weather for
+//    Londrina from Open-Meteo and the time from the Date header of the same response, stores it all
+//    in RTC memory (survives a reset) and reboots;
+//  - Doom mode: no Wi-Fi, keeps time with the internal clock starting from what was left in RTC.
+// While the PC controller is in use, the 30 min refresh waits until the game is idle.
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
 extern "C" {
@@ -16,20 +16,20 @@ void glue_lcd_rect(int x0, int y0, int x1, int y1, uint16_t c);
 }
 #include "font10x18.h"
 
-#define TZ_OFFSET   (-3 * 3600)          // Londrina: UTC-3, sem horario de verao
+#define TZ_OFFSET   (-3 * 3600)          // Londrina: UTC-3, no DST
 #define LAT "-23.30"
 #define LON "-51.17"
-#define REFRESH_MS  (30UL * 60 * 1000)   // atualizar clima a cada 30 min
-#define CTRL_IDLE_S 120                  // so reinicia se o controle estiver parado ha 2 min
+#define REFRESH_MS  (30UL * 60 * 1000)   // refresh weather every 30 min
+#define CTRL_IDLE_S 120                  // only reboot if the controller has been idle for 2 min
 
 struct RtcInfo {
   uint32_t magic, want_doom, have_time, have_weather;
-  uint32_t epoch;                        // hora local (segundos desde 1970) no momento em que foi salva
+  uint32_t epoch;                        // local time (seconds since 1970) when it was saved
   int32_t temp10, tmin10, tmax10, code;
   uint32_t crc;
 };
 static RtcInfo rtc;
-static const uint32_t RTC_MAGIC = 0xD0D0C10Cu, RTC_SLOT = 64;   // bloco 64 = byte 256 da memoria de usuario
+static const uint32_t RTC_MAGIC = 0xD0D0C10Cu, RTC_SLOT = 64;   // block 64 = byte 256 of user memory
 static uint32_t boot_epoch = 0, boot_ms = 0;
 
 static uint32_t rtc_crc(const RtcInfo &r) {
@@ -44,7 +44,7 @@ static bool rtc_load() {
 }
 static uint32_t now_epoch() { return boot_epoch + (millis() - boot_ms) / 1000; }
 
-// ---------- texto na tela ----------
+// ---------- on-screen text ----------
 extern "C" uint16_t glue_font_row(int ch, int row) {
   if (ch < 32 || ch > 127) ch = '?';
   return pgm_read_word(&font10x18[(ch - 32) * FONT_H + row]);
@@ -52,12 +52,12 @@ extern "C" uint16_t glue_font_row(int ch, int row) {
 static uint16_t swap565(uint16_t c) { return (c >> 8) | (c << 8); }
 #define RGB(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
 
-// desenha texto (fundo preto) com o canto superior esquerdo em x,y
+// draws text (black background) with its top-left corner at x,y
 static void draw_text(int x, int y, const char *s, uint16_t color) {
   int n = strlen(s); if (n == 0) return;
   if (x + n * FONT_W > 240) n = (240 - x) / FONT_W;
   uint16_t fg = swap565(color);
-  uint16_t buf[2 * FONT_W];                // 2 caracteres por envio
+  uint16_t buf[2 * FONT_W];                // 2 characters per transfer
   glue_lcd_window(x, y, x + n * FONT_W - 1, y + FONT_H - 1);
   for (int row = 0; row < FONT_H; row++) {
     for (int i = 0; i < n; i += 2) {
@@ -75,20 +75,20 @@ static void draw_text_right(int xr, int y, const char *s, uint16_t c) { draw_tex
 static void draw_center(int y, const char *s, uint16_t c) { draw_text((240 - (int)strlen(s) * FONT_W) / 2, y, s, c); }
 
 static const char *weather_text(int c) {
-  if (c == 0) return "Ceu limpo";
-  if (c == 1) return "Sol e nuvens";
-  if (c == 2) return "Parc nublado";
-  if (c == 3) return "Nublado";
-  if (c == 45 || c == 48) return "Neblina";
-  if (c >= 51 && c <= 57) return "Garoa";
-  if (c >= 61 && c <= 67) return "Chuva";
-  if (c >= 71 && c <= 77) return "Neve";
-  if (c >= 80 && c <= 82) return "Pancadas";
-  if (c >= 85 && c <= 86) return "Neve";
-  if (c >= 95) return "Trovoadas";
+  if (c == 0) return "Clear sky";
+  if (c == 1) return "Mainly clear";
+  if (c == 2) return "Ptly cloudy";
+  if (c == 3) return "Cloudy";
+  if (c == 45 || c == 48) return "Fog";
+  if (c >= 51 && c <= 57) return "Drizzle";
+  if (c >= 61 && c <= 67) return "Rain";
+  if (c >= 71 && c <= 77) return "Snow";
+  if (c >= 80 && c <= 82) return "Showers";
+  if (c >= 85 && c <= 86) return "Snow";
+  if (c >= 95) return "Thunderstorm";
   return "";
 }
-static void fmt_temp(char *o, int t10) {      // arredonda para grau inteiro
+static void fmt_temp(char *o, int t10) {      // round to whole degrees
   int t = t10 >= 0 ? (t10 + 5) / 10 : -((-t10 + 5) / 10);
   sprintf(o, "%d", t);
 }
@@ -103,13 +103,13 @@ static void draw_bands() {
   if (rtc.have_time) {
     uint32_t e = now_epoch(); uint32_t days = e / 86400, sod = e % 86400;
     sprintf(a, "%02u:%02u", (unsigned)(sod / 3600), (unsigned)(sod / 60 % 60));
-    // dia/mes a partir dos dias desde 1970 (algoritmo civil_from_days)
+    // day/month from days since 1970 (civil_from_days algorithm)
     int32_t z = days + 719468, era = z / 146097; uint32_t doe = z - era * 146097;
     uint32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     uint32_t mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9;
-    static const char *const dow[] = { "QUI", "SEX", "SAB", "DOM", "SEG", "TER", "QUA" };   // 1/1/1970 foi quinta
+    static const char *const dow[] = { "THU", "FRI", "SAT", "SUN", "MON", "TUE", "WED" };   // 1/1/1970 was a Thursday
     sprintf(b, "%s %02u/%02u", dow[days % 7], (unsigned)d, (unsigned)m);
-  } else { strcpy(a, "--:--"); strcpy(b, "sem hora"); }
+  } else { strcpy(a, "--:--"); strcpy(b, "no time"); }
   draw_text(5, 3, a, RGB(255, 255, 255));
   draw_text_right(235, 3, b, RGB(200, 200, 200));
   if (rtc.have_weather) {
@@ -119,10 +119,10 @@ static void draw_bands() {
     draw_text(5 + (strlen(t) + 1) * FONT_W, 219, weather_text(rtc.code), RGB(200, 200, 200));
     sprintf(b, "%s/%s", lo, hi);
     draw_text_right(235, 219, b, RGB(140, 170, 255));
-  } else draw_center(219, "sem clima", RGB(140, 140, 140));
+  } else draw_center(219, "no weather", RGB(140, 140, 140));
 }
 
-// chamado pelo motor ao fim de cada quadro. ctrl_age_s: segundos desde o ultimo pacote do controle (-1 = nunca)
+// called by the engine at the end of each frame. ctrl_age_s: seconds since the last controller packet (-1 = never)
 extern "C" void info_tick(int hide, int ctrl_age_s) {
   bool h = hide != 0;
   int minute = rtc.have_time ? (int)(now_epoch() / 60) : 0;
@@ -132,19 +132,19 @@ extern "C" void info_tick(int hide, int ctrl_age_s) {
   bool idle = ctrl_age_s < 0 || ctrl_age_s > CTRL_IDLE_S;
   if (millis() - boot_ms > REFRESH_MS && idle) {
     rtc.epoch = now_epoch(); rtc.want_doom = 0; rtc_save();
-    Serial.printf("\n[info] reiniciando para atualizar hora e clima\n");
+    Serial.printf("\n[info] rebooting to refresh time and weather\n");
     ESP.restart();
   }
 }
 
-// erro fatal no motor: reinicia direto no Doom (sem passar pelo modo internet), mantendo a hora
+// fatal engine error: reboot straight into Doom (skipping internet mode), keeping the time
 extern "C" void glue_restart_to_doom(void) {
   if (rtc.have_time) rtc.epoch = now_epoch() + 1;
   rtc.want_doom = 1; rtc_save();
   ESP.restart();
 }
 
-// ---------- modo internet ----------
+// ---------- internet mode ----------
 static long parse_num10(const char *p) {     // "24.4" -> 244 ; "-1.5" -> -15
   bool neg = *p == '-'; if (neg) p++;
   long v = 0; while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0');
@@ -166,7 +166,7 @@ static bool parse_date(const char *p, uint32_t *out) {   // "Mon, 14 Dec 2026 18
 
 static bool fetch_weather() {
   WiFiClient c;
-  if (!c.connect("api.open-meteo.com", 80)) { Serial.println("[info] sem conexao com o servidor do clima"); return false; }
+  if (!c.connect("api.open-meteo.com", 80)) { Serial.println("[info] could not connect to the weather server"); return false; }
   c.print(F("GET /v1/forecast?latitude=" LAT "&longitude=" LON
             "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min"
             "&timezone=America%2FSao_Paulo&forecast_days=1 HTTP/1.0\r\nHost: api.open-meteo.com\r\nConnection: close\r\n\r\n"));
@@ -178,7 +178,7 @@ static bool fetch_weather() {
   buf[n] = 0; c.stop();
   bool ok = false; uint32_t utc;
   const char *p = strstr(buf, "Date: ");
-  if (p && parse_date(p + 6, &utc)) { rtc.epoch = utc + TZ_OFFSET + 1; rtc.have_time = 1; ok = true; }   // +1 s: tempo do reinicio
+  if (p && parse_date(p + 6, &utc)) { rtc.epoch = utc + TZ_OFFSET + 1; rtc.have_time = 1; ok = true; }   // +1 s: reboot time
   const char *cur = strstr(buf, "\"current\":{");
   if (cur) {
     const char *t = strstr(cur, "\"temperature_2m\":"), *w = strstr(cur, "\"weather_code\":");
@@ -189,33 +189,33 @@ static bool fetch_weather() {
       rtc.have_weather = 1;
     }
   }
-  Serial.printf("[info] resposta %d bytes, hora %s, clima %s\n", n, rtc.have_time ? "ok" : "falhou", cur ? "ok" : "falhou");
+  Serial.printf("[info] response %d bytes, time %s, weather %s\n", n, rtc.have_time ? "ok" : "failed", cur ? "ok" : "failed");
   free(buf);
   return ok;
 }
 
-// Decide o modo na partida. Retorna se deve rodar o Doom; no modo internet nao retorna (reinicia).
+// Picks the mode at boot. Returns whether to run Doom; in internet mode it doesn't return (reboots).
 extern "C" bool info_boot() {
   bool valid = rtc_load();
   int reason = ESP.getResetInfoPtr()->reason;
   if (valid && rtc.want_doom && reason == REASON_SOFT_RESTART) {
-    rtc.want_doom = 0; rtc_save();             // se o Doom travar, a proxima partida passa pelo modo internet
+    rtc.want_doom = 0; rtc_save();             // if Doom hangs, the next boot goes through internet mode
     boot_epoch = rtc.epoch; boot_ms = millis();
     return true;
   }
   if (!valid) memset(&rtc, 0, sizeof rtc);
   uint32_t t_start = millis();
-  draw_center(96, "Atualizando", RGB(255, 255, 255));
-  draw_center(120, "hora e clima...", RGB(200, 200, 200));
-  WiFi.persistent(false);                      // nunca regrava a configuracao de rede da flash
+  draw_center(96, "Updating", RGB(255, 255, 255));
+  draw_center(120, "time & weather...", RGB(200, 200, 200));
+  WiFi.persistent(false);                      // never rewrite the network config in flash
   WiFi.mode(WIFI_STA);
-  WiFi.begin();                                // rede salva pelo firmware original
+  WiFi.begin();                                // network saved by the original firmware
   while (WiFi.status() != WL_CONNECTED && millis() - t_start < 20000) delay(100);
   bool ok = false;
-  if (WiFi.status() == WL_CONNECTED) { Serial.printf("[info] Wi-Fi conectado em %lu ms\n", millis() - t_start); ok = fetch_weather(); }
-  else Serial.println("[info] Wi-Fi nao conectou (rede salva ausente ou fora de alcance)");
-  if (!ok && rtc.have_time) rtc.epoch += (millis() - t_start) / 1000 + 1;   // segue contando a hora antiga
-  if (!ok) { glue_lcd_rect(0, 90, 239, 145, 0); draw_center(108, "Sem internet", RGB(255, 120, 120)); delay(1500); }
+  if (WiFi.status() == WL_CONNECTED) { Serial.printf("[info] Wi-Fi connected in %lu ms\n", millis() - t_start); ok = fetch_weather(); }
+  else Serial.println("[info] Wi-Fi did not connect (no saved network or out of range)");
+  if (!ok && rtc.have_time) rtc.epoch += (millis() - t_start) / 1000 + 1;   // keep counting from the old time
+  if (!ok) { glue_lcd_rect(0, 90, 239, 145, 0); draw_center(108, "No internet", RGB(255, 120, 120)); delay(1500); }
   rtc.want_doom = 1; rtc_save();
   ESP.restart();
   return false;

@@ -776,7 +776,7 @@ void G_DoCompleted(void)
         }
         else
             _g->wminfo.next = _g->gamemap;          // go to next level
-        /* port relogio: so o E1M1 cabe na RAM (o E1M3 pede ~53 KB de zona). Ao terminar, volta ao E1M1. */
+        /* clock port: only E1M1 fits in RAM (E1M3 needs ~53 KB of zone). When it ends, go back to E1M1. */
         _g->wminfo.next = 0;
     }
 
@@ -1142,7 +1142,7 @@ void G_DoNewGame(void)
 {
     G_ReloadDefaults();            // killough 3/1/98
     // here we can choose the map for testing
-    if (!_g->d_map) _g->d_map = START_MAP;   /* port relogio: respeita o mapa pedido (modo enfeite troca de fase) */
+    if (!_g->d_map) _g->d_map = START_MAP;   /* clock port: honor the requested map (attract mode changes levels) */
     G_InitNew(_g->d_skill, _g->d_episode, _g->d_map);
     _g->gameaction = ga_nothing;
 

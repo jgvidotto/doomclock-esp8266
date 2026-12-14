@@ -4,14 +4,14 @@ The original DOOM running on an off-the-shelf "Smart Weather Clock": an ESP-12F 
 
 ![Preview (recorded on the PC simulator, same engine code)](docs/preview_simulated.gif)
 
-*Português mais abaixo.*
+*Recorded on the PC simulator with an earlier build that used Portuguese labels on the clock bands (SEG = Mon, Nublado = Cloudy). The code in this repository uses English.*
 
 ## What it does
 
 - Runs E1M1 of the shareware DOOM on the clock's ESP8266, ~10 fps in game, ~12 fps in menus.
 - Shows time and weather in the black bands above and below the game.
 - With no controller, it plays by itself (attract mode): invincible, anti-stuck, restarts E1M1 every 4 minutes.
-- Optional control from a PC keyboard over the serial cable (`tools/controle.py`).
+- Optional control from a PC keyboard over the serial cable (`tools/controller.py`).
 
 ## How it fits
 
@@ -50,16 +50,16 @@ No game data is included in this repository. You need:
 ```
 cd firmware
 pio run
-python ../tools/mkwad.py ../../MG21DOOM/ConvertedSharewareWAD/mg21doom1.wad wad_relogio.bin E1M1,E1M3,E1M5
+python ../tools/mkwad.py ../../MG21DOOM/ConvertedSharewareWAD/mg21doom1.wad wad_clock.bin E1M1,E1M3,E1M5
 python ../tools/mkmenu.py doom1.wad ../../MG21DOOM/mg21wadutil/gbadoom.wad menu_preview.png
-python ../tools/flash.py COM7 wad_relogio.bin menu_figuras.bin
+python ../tools/flash.py COM7 wad_clock.bin menu_graphics.bin
 ```
 
-`mkmenu.py` also regenerates `lib/doom/src/menu_figuras.h`. The weather location is set by `LAT`, `LON` and `TZ_OFFSET` in `firmware/src/info.cpp`. The firmware uses the Wi-Fi network the original firmware saved; on a blank chip you need to add credentials yourself.
+`mkmenu.py` also regenerates `lib/doom/src/menu_graphics.h`. The weather location is set by `LAT`, `LON` and `TZ_OFFSET` in `firmware/src/info.cpp`. The firmware uses the Wi-Fi network the original firmware saved; on a blank chip you need to add credentials yourself.
 
 ## Controls (optional)
 
-`python tools/controle.py COM7` opens a small window that sends the keyboard state over serial. Arrows/WASD move, Ctrl or Enter fires, Space opens doors, Esc is the menu, Tab is the map, F1 hides the time/weather bands.
+`python tools/controller.py COM7` opens a small window that sends the keyboard state over serial. Arrows/WASD move, Ctrl or Enter fires, Space opens doors, Esc is the menu, Tab is the map, F1 hides the time/weather bands.
 
 ## Limitations
 
@@ -74,17 +74,3 @@ python ../tools/flash.py COM7 wad_relogio.bin menu_figuras.bin
 - Weather: Open-Meteo.
 - This repository is licensed under GPL-2.0 (see `LICENSE`).
 - DOOM is a trademark of id Software. The game data (WAD) is not included and is not covered by this license.
-
----
-
-## Português
-
-DOOM original rodando num "Smart Weather Clock" comum: ESP-12F (ESP8266, ~80 KB de RAM, 4 MB de flash) com tela ST7789 de 240x240. O jogo roda no próprio chip, a uns 11 quadros por segundo, e o relógio continua mostrando hora e clima.
-
-- Motor: MG21DOOM, da next-hack, adaptado para o ESP8266.
-- O jogo tem ~30 KB de zona. Fases, gráficos e menu ficam na flash e são lidos sob demanda.
-- Wi-Fi e jogo não cabem juntos: ao ligar, o relógio conecta na rede salva, busca hora e clima, guarda na memória do RTC e reinicia direto no DOOM, sem Wi-Fi.
-- Sem controle, entra em modo demonstração e joga sozinho.
-- Só o E1M1 cabe na memória.
-
-Para compilar e gravar, siga a seção "Build and flash" acima. Faça backup da flash original antes de gravar. O repositório não traz o WAD do DOOM: use a sua cópia do `doom1.wad` shareware e o WAD convertido do repositório MG21DOOM.

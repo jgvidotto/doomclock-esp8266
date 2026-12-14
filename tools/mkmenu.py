@@ -1,28 +1,28 @@
-# Gera as figuras do menu do Doom na resolucao da tela do relogio.
-#   menu_figuras.bin               -> gravar na flash em MENU_PHYS (RGB565, bytes ja na ordem do SPI, 0x0000 = transparente)
-#   lib/doom/src/menu_figuras.h     -> tabela de figuras (largura, altura, posicao na flash)
-#   previa_menu.png (argumento)     -> previa das 4 telas
-# Figuras em tamanho original (1 pixel do Doom = 1 pixel da tela). Grupos largos demais sao reduzidos
-# por igual, com suavizacao, so o necessario para caber em 240 px.
+# Builds the Doom menu graphics at the clock's screen resolution.
+#   menu_graphics.bin              -> flash at MENU_PHYS (RGB565, bytes already in SPI order, 0x0000 = transparent)
+#   lib/doom/src/menu_graphics.h   -> graphics table (width, height, flash offset)
+#   menu_preview.png (argument)    -> preview of the 4 screens
+# Graphics at original size (1 Doom pixel = 1 screen pixel). Groups that are too wide are scaled down
+# uniformly, with smoothing, only as much as needed to fit in 240 px.
 import struct, sys
 from PIL import Image
 
-# uso: python tools/mkmenu.py doom1.wad MG21DOOM/mg21wadutil/gbadoom.wad previa.png   (rodar dentro de firmware/)
-PASTA_WAD = sys.argv[1]
-WAD_EXTRA = sys.argv[2]          # M_ARUN e M_GAMMA (so existem no GBA Doom)
+# usage: python tools/mkmenu.py doom1.wad MG21DOOM/mg21wadutil/gbadoom.wad preview.png   (run inside firmware/)
+MAIN_WAD = sys.argv[1]
+EXTRA_WAD = sys.argv[2]          # M_ARUN and M_GAMMA (only exist in GBA Doom)
 MENU_PHYS = 0x3A0000
 
-def ler_wad(f):
+def read_wad(f):
     w = open(f, 'rb').read(); n, off = struct.unpack_from('<4xii', w); d = {}
     for i in range(n):
         p, s, nm = struct.unpack_from('<ii8s', w, off + 16 * i)
         d[nm.rstrip(b'\0').decode('latin1')] = w[p:p + s]
     return d
-L = ler_wad(WAD_EXTRA); L.update(ler_wad(PASTA_WAD))
+L = read_wad(EXTRA_WAD); L.update(read_wad(MAIN_WAD))
 PAL = L['PLAYPAL'][:768]
 
-def figura(nome):
-    d = L[nome]; w, h, lo, to = struct.unpack_from('<hhhh', d)
+def graphic(name):
+    d = L[name]; w, h, lo, to = struct.unpack_from('<hhhh', d)
     im = Image.new('RGBA', (w, h), (0, 0, 0, 0))
     for x in range(w):
         (co,) = struct.unpack_from('<I', d, 8 + 4 * x)
@@ -31,10 +31,10 @@ def figura(nome):
             for j in range(ln):
                 c = d[co + 3 + j]; im.putpixel((x, top + j), (PAL[3*c], PAL[3*c+1], PAL[3*c+2], 255))
             co += ln + 4
-    return im.crop(im.getbbox())          # tira as colunas vazias
+    return im.crop(im.getbbox())          # trim empty columns
 
-# (grupo, figuras, largura maxima). Itens deixam espaco para a caveira (24 px) a esquerda.
-GRUPOS = [
+# (group, graphics, max width). Items leave room for the skull (24 px) on the left.
+GROUPS = [
     ('logo',   ['M_DOOM'], 236),
     ('main',   ['M_NGAME', 'M_OPTION', 'M_LOADG', 'M_SAVEG'], 208),
     ('epi_t',  ['M_EPISOD'], 236),
@@ -46,71 +46,71 @@ GRUPOS = [
     ('skull',  ['M_SKULL1', 'M_SKULL2'], 0),
 ]
 
-def reduz(im, esc):
-    if esc >= 1: return im
-    w, h = max(1, round(im.width * esc)), max(1, round(im.height * esc))
-    # reducao com alfa pre-multiplicado, para a borda nao escurecer
+def shrink(im, scale):
+    if scale >= 1: return im
+    w, h = max(1, round(im.width * scale)), max(1, round(im.height * scale))
+    # downscale with premultiplied alpha, so the edges don't darken
     pm = Image.new('RGBA', im.size); pm.paste(im, (0, 0))
     return im.resize((w, h), Image.LANCZOS)
 
-figs = {}
-for grupo, nomes, maxw in GRUPOS:
-    ims = {n: figura(n) for n in nomes}
-    if grupo == 'opt':   # rotulo + valor (Messages: ON) tem que caber junto
-        larg = max(ims[n].width for n in ['M_ENDGAM', 'M_MESSG', 'M_ARUN', 'M_GAMMA', 'M_SVOL'])
-        larg = max(larg, ims['M_ARUN'].width + 8 + ims['M_MSGOFF'].width, ims['M_MESSG'].width + 8 + ims['M_MSGOFF'].width,
-                   ims['M_GAMMA'].width + 8 + 30)
-        esc = min(1.0, 208 / larg)
-    elif maxw: esc = min(1.0, maxw / max(i.width for i in ims.values()))
-    else: esc = 1.0
-    for n, im in ims.items(): figs[n] = reduz(im, esc)
-    print(f'{grupo:8s} escala {esc:.2f}  ' + ' '.join(f'{n}={figs[n].width}x{figs[n].height}' for n in nomes))
+gfx = {}
+for group, names, maxw in GROUPS:
+    ims = {n: graphic(n) for n in names}
+    if group == 'opt':   # label + value (Messages: ON) must fit together
+        width = max(ims[n].width for n in ['M_ENDGAM', 'M_MESSG', 'M_ARUN', 'M_GAMMA', 'M_SVOL'])
+        width = max(width, ims['M_ARUN'].width + 8 + ims['M_MSGOFF'].width, ims['M_MESSG'].width + 8 + ims['M_MSGOFF'].width,
+                    ims['M_GAMMA'].width + 8 + 30)
+        scale = min(1.0, 208 / width)
+    elif maxw: scale = min(1.0, maxw / max(i.width for i in ims.values()))
+    else: scale = 1.0
+    for n, im in ims.items(): gfx[n] = shrink(im, scale)
+    print(f'{group:8s} scale {scale:.2f}  ' + ' '.join(f'{n}={gfx[n].width}x{gfx[n].height}' for n in names))
 
 def rgb565(r, g, b):
     c = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
-    return c or 0x0020                     # 0x0000 fica reservado para "transparente"
+    return c or 0x0020                     # 0x0000 is reserved for "transparent"
 
-blob = bytearray(); tabela = []
-for n, im in figs.items():
-    w = im.width + (im.width & 1)          # linha com numero par de pixels (leitura da flash em blocos de 4 bytes)
-    tabela.append((n, im.width, im.height, len(blob)))
+blob = bytearray(); table = []
+for n, im in gfx.items():
+    w = im.width + (im.width & 1)          # rows with an even pixel count (flash is read in 4-byte words)
+    table.append((n, im.width, im.height, len(blob)))
     for y in range(im.height):
         for x in range(w):
             if x < im.width:
                 r, g, b, a = im.getpixel((x, y))
                 c = rgb565(r, g, b) if a >= 128 else 0
             else: c = 0
-            blob += struct.pack('>H', c)   # big-endian = ordem de bytes que vai direto para o SPI
-open('menu_figuras.bin', 'wb').write(blob)
+            blob += struct.pack('>H', c)   # big-endian = byte order that goes straight to SPI
+open('menu_graphics.bin', 'wb').write(blob)
 
-h = ['// Gerado por mkmenu.py: figuras do menu do Doom na resolucao da tela, gravadas na flash em MENU_PHYS.',
+h = ['// Generated by mkmenu.py: Doom menu graphics at screen resolution, stored in flash at MENU_PHYS.',
      '#pragma once', '#include <stdint.h>', '#define MENU_PHYS 0x%06Xu' % MENU_PHYS, 'enum {']
-h += ['  MI_%s,' % n[2:] for n, *_ in tabela] + ['  MI_COUNT', '};',
-     'typedef struct { uint16_t w, h; uint32_t off; } menu_fig_t;',
-     'extern const menu_fig_t menu_figs[MI_COUNT];', 'extern const char menu_fig_names[MI_COUNT][9];', '#ifdef MENU_FIGURAS_IMPL',
-     'const char menu_fig_names[MI_COUNT][9] = { ' + ', '.join('"%s"' % n for n, *_ in tabela) + ' };',
-     'const menu_fig_t menu_figs[MI_COUNT] = {']
-h += ['  { %d, %d, 0x%05X },  // %s' % (w, hh, o, n) for n, w, hh, o in tabela] + ['};', '#endif']
-open('lib/doom/src/menu_figuras.h', 'w').write('\n'.join(h) + '\n')
-print('total', len(blob), 'bytes; termina em 0x%06X' % (MENU_PHYS + len(blob)))
+h += ['  MI_%s,' % n[2:] for n, *_ in table] + ['  MI_COUNT', '};',
+     'typedef struct { uint16_t w, h; uint32_t off; } menu_gfx_t;',
+     'extern const menu_gfx_t menu_gfx[MI_COUNT];', 'extern const char menu_gfx_names[MI_COUNT][9];', '#ifdef MENU_GRAPHICS_IMPL',
+     'const char menu_gfx_names[MI_COUNT][9] = { ' + ', '.join('"%s"' % n for n, *_ in table) + ' };',
+     'const menu_gfx_t menu_gfx[MI_COUNT] = {']
+h += ['  { %d, %d, 0x%05X },  // %s' % (w, hh, o, n) for n, w, hh, o in table] + ['};', '#endif']
+open('lib/doom/src/menu_graphics.h', 'w').write('\n'.join(h) + '\n')
+print('total', len(blob), 'bytes; ends at 0x%06X' % (MENU_PHYS + len(blob)))
 
-# previa das telas, com a mesma posicao que o firmware usa
-def tela(titulos, itens, ty, iy, sel=0, valores=None):
+# screen previews, using the same positions as the firmware
+def screen(titles, items, ty, iy, sel=0, values=None):
     bg = Image.new('RGB', (240, 192), (40, 30, 25)); y = ty
-    for t in titulos:
-        im = figs[t]; bg.paste(im, ((240 - im.width) // 2 & ~1, y), im); y += im.height + 4
-    w = max(figs[i].width for i in itens) + (60 if valores else 0)
+    for t in titles:
+        im = gfx[t]; bg.paste(im, ((240 - im.width) // 2 & ~1, y), im); y += im.height + 4
+    w = max(gfx[i].width for i in items) + (60 if values else 0)
     x0 = ((240 - w + 24) // 2) & ~1
-    for i, n in enumerate(itens):
-        bg.paste(figs[n], (x0, iy + i * 18), figs[n])
-        if valores and n in valores:
-            v = figs[valores[n]]; bg.paste(v, (x0 + figs[n].width + 8, iy + i * 18), v)
-    sk = figs['M_SKULL1']; bg.paste(sk, (x0 - 24, iy + sel * 18 - 2), sk)
+    for i, n in enumerate(items):
+        bg.paste(gfx[n], (x0, iy + i * 18), gfx[n])
+        if values and n in values:
+            v = gfx[values[n]]; bg.paste(v, (x0 + gfx[n].width + 8, iy + i * 18), v)
+    sk = gfx['M_SKULL1']; bg.paste(sk, (x0 - 24, iy + sel * 18 - 2), sk)
     return bg
-telas = [tela(['M_DOOM'], ['M_NGAME', 'M_OPTION', 'M_LOADG', 'M_SAVEG'], 4, 76),
-         tela(['M_EPISOD'], ['M_EPI1', 'M_EPI2', 'M_EPI3'], 20, 56),
-         tela(['M_NEWG', 'M_SKILL'], ['M_JKILL', 'M_ROUGH', 'M_HURT', 'M_ULTRA', 'M_NMARE'], 6, 60, 2),
-         tela(['M_OPTTTL'], ['M_ENDGAM', 'M_MESSG', 'M_ARUN', 'M_GAMMA', 'M_SVOL'], 10, 56, 1, {'M_MESSG': 'M_MSGON', 'M_ARUN': 'M_MSGOFF'})]
+screens = [screen(['M_DOOM'], ['M_NGAME', 'M_OPTION', 'M_LOADG', 'M_SAVEG'], 4, 76),
+           screen(['M_EPISOD'], ['M_EPI1', 'M_EPI2', 'M_EPI3'], 20, 56),
+           screen(['M_NEWG', 'M_SKILL'], ['M_JKILL', 'M_ROUGH', 'M_HURT', 'M_ULTRA', 'M_NMARE'], 6, 60, 2),
+           screen(['M_OPTTTL'], ['M_ENDGAM', 'M_MESSG', 'M_ARUN', 'M_GAMMA', 'M_SVOL'], 10, 56, 1, {'M_MESSG': 'M_MSGON', 'M_ARUN': 'M_MSGOFF'})]
 out = Image.new('RGB', (4 * 250, 192), (255, 255, 255))
-for i, t in enumerate(telas): out.paste(t, (i * 250, 0))
+for i, t in enumerate(screens): out.paste(t, (i * 250, 0))
 out.resize((out.width * 2, out.height * 2), Image.NEAREST).save(sys.argv[3])

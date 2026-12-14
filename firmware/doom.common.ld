@@ -212,7 +212,7 @@ SECTIONS
     __eh_frame = ABSOLUTE(.);
     KEEP(*(.eh_frame))
     . = (. + 7) & ~ 3; /* Add a 0 entry to terminate the list */
-    /* Doom: tabelas e textos constantes do motor ficam na flash */
+    /* Doom: constant engine tables and strings stay in flash */
     *libdoom.a:(.rodata .rodata.*)
     _irom0_text_end = ABSOLUTE(.);
     _flash_code_end = ABSOLUTE(.);
