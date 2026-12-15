@@ -29,13 +29,13 @@ extern void InitGlobals(void);
 extern int pc_zone_peak(void);
 extern char _irom0_text_end;
 
-/* ---- flash map (4 MB) ----
-   0x000000 firmware (up to 640 KB) | 0x0A0000..0x0FFFFF engine data cache (mapped at 0x402A0000)
-   0x100000..        WAD: [size][WAD]  | 0x3FA000 save (unused) | 0x3FB000.. SDK */
-#define WAD_PHYS        0x100000u
-#define CACHE_PHYS      0x0A0000u
+/* ---- flash map: see include/flash_layout.h ---- */
+#include "flash_layout.h"
+#define WAD_PHYS        LAYOUT_WAD
+#define CACHE_PHYS      LAYOUT_CACHE
+_Static_assert(MENU_PHYS == LAYOUT_MENU, "menu_graphics.h was generated for another flash layout (run tools/mkmenu.py)");
 uint32_t esp_flash_cache_base = 0x40200000u + CACHE_PHYS;
-uint32_t esp_flash_cache_size = 0x100000u - CACHE_PHYS;
+uint32_t esp_flash_cache_size = LAYOUT_CACHE_END - CACHE_PHYS;
 
 unsigned esp_visplane_steals = 0;   /* visplanes reused because the zone ran out (r_fast_stuff.c) */
 

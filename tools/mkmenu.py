@@ -10,7 +10,7 @@ from PIL import Image
 # usage: python tools/mkmenu.py doom1.wad MG21DOOM/mg21wadutil/gbadoom.wad preview.png   (run inside firmware/)
 MAIN_WAD = sys.argv[1]
 EXTRA_WAD = sys.argv[2]          # M_ARUN and M_GAMMA (only exist in GBA Doom)
-MENU_PHYS = 0x3A0000
+MENU_PHYS = 0x140000   # LAYOUT_MENU in firmware/include/flash_layout.h
 
 def read_wad(f):
     w = open(f, 'rb').read(); n, off = struct.unpack_from('<4xii', w); d = {}

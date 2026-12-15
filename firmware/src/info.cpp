@@ -6,6 +6,7 @@
 //    in RTC memory (survives a reset) and reboots;
 //  - Doom mode: no Wi-Fi, keeps time with the internal clock starting from what was left in RTC.
 // While the PC controller is in use, the 30 min refresh waits until the game is idle.
+// Internet mode is also when the Wi-Fi updater (ota.cpp) looks for tools/ota.py on the network.
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
 extern "C" {
@@ -26,6 +27,7 @@ struct RtcInfo {
   uint32_t magic, want_doom, have_time, have_weather;
   uint32_t epoch;                        // local time (seconds since 1970) when it was saved
   int32_t temp10, tmin10, tmax10, code;
+  uint32_t fatal;                        // engine crashes in a row without going through internet mode
   uint32_t crc;
 };
 static RtcInfo rtc;
@@ -73,6 +75,18 @@ static void draw_text(int x, int y, const char *s, uint16_t color) {
 }
 static void draw_text_right(int xr, int y, const char *s, uint16_t c) { draw_text(xr - strlen(s) * FONT_W, y, s, c); }
 static void draw_center(int y, const char *s, uint16_t c) { draw_text((240 - (int)strlen(s) * FONT_W) / 2, y, s, c); }
+
+// two centered lines in the middle of the screen (strings in flash), used by the updater
+extern "C" void info_message_P(PGM_P line1, PGM_P line2) {
+  char a[24], b[24];
+  strncpy_P(a, line1, sizeof a - 1); a[sizeof a - 1] = 0; strncpy_P(b, line2, sizeof b - 1); b[sizeof b - 1] = 0;
+  glue_lcd_rect(0, 90, 239, 165, 0);
+  draw_center(96, a, RGB(255, 255, 255)); draw_center(120, b, RGB(200, 200, 200));
+}
+extern "C" void info_progress(int percent) {
+  char t[8]; sprintf(t, "%d%%", percent);
+  glue_lcd_rect(0, 144, 239, 165, 0); draw_center(146, t, RGB(255, 190, 60));
+}
 
 static const char *weather_text(int c) {
   if (c == 0) return "Clear sky";
@@ -138,9 +152,11 @@ extern "C" void info_tick(int hide, int ctrl_age_s) {
 }
 
 // fatal engine error: reboot straight into Doom (skipping internet mode), keeping the time
+// (after 3 crashes in a row it goes through internet mode, so the Wi-Fi updater still gets a chance)
 extern "C" void glue_restart_to_doom(void) {
   if (rtc.have_time) rtc.epoch = now_epoch() + 1;
-  rtc.want_doom = 1; rtc_save();
+  rtc.fatal++;
+  rtc.want_doom = rtc.fatal < 3; rtc_save();
   ESP.restart();
 }
 
@@ -195,25 +211,35 @@ static bool fetch_weather() {
 }
 
 // Picks the mode at boot. Returns whether to run Doom; in internet mode it doesn't return (reboots).
+extern "C" bool ota_boot_check();
+extern "C" void ota_listen(uint32_t window_ms, bool busy);
+
 extern "C" bool info_boot() {
+  bool update_pending = ota_boot_check();      // an interrupted Wi-Fi update: stay online until the PC finishes it
   bool valid = rtc_load();
   int reason = ESP.getResetInfoPtr()->reason;
-  if (valid && rtc.want_doom && reason == REASON_SOFT_RESTART) {
+  if (valid && rtc.want_doom && reason == REASON_SOFT_RESTART && !update_pending) {
     rtc.want_doom = 0; rtc_save();             // if Doom hangs, the next boot goes through internet mode
     boot_epoch = rtc.epoch; boot_ms = millis();
     return true;
   }
   if (!valid) memset(&rtc, 0, sizeof rtc);
+  rtc.fatal = 0;
   uint32_t t_start = millis();
-  draw_center(96, "Updating", RGB(255, 255, 255));
-  draw_center(120, "time & weather...", RGB(200, 200, 200));
+  if (update_pending) info_message_P(PSTR("Update incomplete"), PSTR("run tools/ota.py"));
+  else info_message_P(PSTR("Updating"), PSTR("time & weather..."));
   WiFi.persistent(false);                      // never rewrite the network config in flash
   WiFi.mode(WIFI_STA);
   WiFi.begin();                                // network saved by the original firmware
   while (WiFi.status() != WL_CONNECTED && millis() - t_start < 20000) delay(100);
   bool ok = false;
-  if (WiFi.status() == WL_CONNECTED) { Serial.printf("[info] Wi-Fi connected in %lu ms\n", millis() - t_start); ok = fetch_weather(); }
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.printf("[info] Wi-Fi connected in %lu ms\n", millis() - t_start);
+    ota_listen(update_pending ? 0 : 400, update_pending);   // is tools/ota.py running? (0 = wait for it forever)
+    ok = fetch_weather();
+  }
   else Serial.println("[info] Wi-Fi did not connect (no saved network or out of range)");
+  if (update_pending) { delay(10000); ESP.restart(); }       // no Wi-Fi: keep retrying, never start Doom on half a WAD
   if (!ok && rtc.have_time) rtc.epoch += (millis() - t_start) / 1000 + 1;   // keep counting from the old time
   if (!ok) { glue_lcd_rect(0, 90, 239, 145, 0); draw_center(108, "No internet", RGB(255, 120, 120)); delay(1500); }
   rtc.want_doom = 1; rtc_save();

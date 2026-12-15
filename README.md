@@ -18,8 +18,8 @@ The original DOOM running on an off-the-shelf "Smart Weather Clock": an ESP-12F 
 - **Engine:** [MG21DOOM](https://next-hack.com/index.php/2021/06/12/lets-port-doom-to-an-ikea-tradfri-lamp/) by next-hack, a DOOM port for very low-RAM chips, adapted here to the ESP8266.
 - **Memory:** the zone heap gets ~30 KB. Levels, graphics and menus stay in flash and are read on demand. Static RAM is ~50 KB of 80 KB.
 - **Wi-Fi and the game don't fit together.** On boot (and every 30 min if nobody is playing), the clock starts in "internet mode": joins the Wi-Fi network already saved in flash, gets the time from the HTTP `Date` header and the weather from [Open-Meteo](https://open-meteo.com/), stores both in RTC memory and reboots into DOOM without Wi-Fi.
-- **Flash layout:** firmware `0x000000` (≤ 640 KB), engine data cache `0x0A0000–0x0FFFFF`, reduced WAD `0x100000`, menu graphics `0x3A0000`.
-- **Stability:** when memory runs short, the renderer reuses structures instead of failing; fatal engine errors reboot straight back into the game.
+- **Flash layout:** firmware `0x000000` (≤ 640 KB), engine data cache `0x0A0000–0x0FFFFF`, spare `0x100000`, menu graphics `0x140000`, reduced WAD `0x160000`, updater state `0x3FA000` (see `firmware/include/flash_layout.h`).
+- **Stability:** when memory runs short, the renderer reuses structures instead of failing; fatal engine errors reboot straight back into the game (after three in a row it goes through internet mode, so the Wi-Fi updater can still reach it).
 - Only E1M1 fits. E1M3 and E1M5 need ~44–53 KB of zone in the simulator; the clock has ~30 KB.
 
 ## Hardware
@@ -56,6 +56,27 @@ python ../tools/flash.py COM7 wad_clock.bin menu_graphics.bin
 ```
 
 `mkmenu.py` also regenerates `lib/doom/src/menu_graphics.h`. The weather location is set by `LAT`, `LON` and `TZ_OFFSET` in `firmware/src/info.cpp`. The firmware uses the Wi-Fi network the original firmware saved; on a blank chip you need to add credentials yourself.
+
+## Updating over Wi-Fi
+
+After the first serial flash, the clock can be updated without opening it:
+
+```
+cd firmware
+python ../tools/ota.py --all                       # firmware + wad_clock.bin + menu_graphics.bin
+python ../tools/ota.py --firmware .pio/build/clock/firmware.bin
+```
+
+The clock looks for the tool only when it goes online (power-on and every 30 minutes), so leave the tool running and unplug/replug the clock. If the broadcast doesn't reach it, add `--host <clock IP>`. Only the PC makes outgoing connections, so no firewall rule is needed.
+
+How it works (`firmware/src/ota.cpp`):
+
+- The firmware is sent gzip-compressed and staged over the engine cache plus the spare area (640 KB). The ESP8266 bootloader (eboot) unpacks it over the old one at the next reboot. The cache is erased afterwards.
+- The WAD and menu graphics are written straight to their place. Every part counts only after its MD5, read back from flash, matches.
+- If a WAD or menu write is cut, a flag in its own flash sector keeps Doom from starting: the clock stays online, waiting for the tool to finish the job.
+- Not covered: losing power during the few seconds eboot copies the firmware, or a new firmware that crashes before reaching internet mode. Both need the serial cable again. Anyone on the local network who runs the tool can flash the clock (there is no password).
+
+**Status:** the protocol was tested against a simulated clock (interrupted transfer, then a complete one). It has not yet run on the real hardware.
 
 ## Controls (optional)
 
