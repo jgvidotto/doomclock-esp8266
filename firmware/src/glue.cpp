@@ -45,7 +45,7 @@ void setup() {
   digitalWrite(PIN_BL, LOW);     // backlight on (inverted pin); no PWM, saves ~580 B of RAM
   info_boot();         // internet mode: fetches time and weather and reboots (no return). Doom mode: returns here.
   wifi_set_opmode_current(NULL_MODE); wifi_fpm_set_sleep_type(MODEM_SLEEP_T); wifi_fpm_open(); wifi_fpm_do_sleep(0xFFFFFFF); delay(1);
-  Serial.printf("\n[doom] start, free heap %u\n", ESP.getFreeHeap());
+  Serial.printf_P(PSTR("\n[doom] start, built " __DATE__ " " __TIME__ ", free heap %u\n"), ESP.getFreeHeap());
   ESP.wdtDisable();
   doom_main_entry();   // does not return
 }

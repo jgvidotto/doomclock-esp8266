@@ -76,7 +76,7 @@ How it works (`firmware/src/ota.cpp`):
 - If a WAD or menu write is cut, a flag in its own flash sector keeps Doom from starting: the clock stays online, waiting for the tool to finish the job.
 - Not covered: losing power during the few seconds eboot copies the firmware, or a new firmware that crashes before reaching internet mode. Both need the serial cable again. Anyone on the local network who runs the tool can flash the clock (there is no password).
 
-**Status:** the protocol was tested against a simulated clock (interrupted transfer, then a complete one). It has not yet run on the real hardware.
+**Status:** tested on the real clock: a full update (WAD in about 15 s), and a transfer cut at 40% of the WAD, after which the clock showed "Update incomplete", stayed online and finished on the next run. Not tested: losing power during the update, or the three-crash fallback.
 
 ## Controls (optional)
 
