@@ -78,6 +78,34 @@ How it works (`firmware/src/ota.cpp`):
 
 **Status:** tested on the real clock: a full update (WAD in about 15 s), and a transfer cut at 40% of the WAD, after which the clock showed "Update incomplete", stayed online and finished on the next run. Not tested: losing power during the update, or the three-crash fallback.
 
+## Clock-only faces (no Doom)
+
+![The three scenes at clear noon, sunset, storm and snow](docs/clock_faces.png)
+
+*Screenshots read from the real clock, showing made-up weather through the demo mode below.*
+
+These builds never start Doom. Wi-Fi stays on, so the weather refreshes every 15 minutes and `ota.py` reaches the clock at any moment, with no replug.
+
+| Build | What it shows |
+|---|---|
+| `pio run -e show` | Three animated scenes taking turns every 10 s: neon city, desert convoy and ranger gadget |
+| `pio run -e cyber` | Only the neon city |
+| `pio run -e face` | Time, temperature and weather in Doom's own fonts on black. Needs `tools/mkface.py` and the new `menu_graphics.bin` sent to the clock |
+
+```
+cd firmware
+pio run -e show
+python ../tools/ota.py --firmware .pio/build/show/firmware.bin
+```
+
+- The animated scenes follow the real weather and hour: sun and moon, clouds, rain, lightning, fog, snow, headlights at night, the ranger's outfit.
+- There is no frame buffer: each line is composed and sent in 32-pixel pieces. Measured on the clock: desert 14-16 fps, ranger 20-23 fps, city 17-18 fps, with about 26 KB of RAM free.
+- `python tools/weatherdemo.py <clock IP>` walks the `show` build through eight made-up weathers and prints the frame rates; the clock returns to the real weather by itself.
+- `python tools/clockshot.py <clock IP> shot.png` reads the status and a screenshot from the `show` and `cyber` builds. Like the updater, these commands have no password: anyone on the local network can use them.
+- All the scene art is original. `tools/mkscenes.py` regenerates `scenes_art.h`; it needs numpy and the vehicle renders, made first with `blender -b --factory-startup -P tools/render_wagon.py -- tools/wagon`.
+
+**Status:** the `show` build has run on the real clock only for short sessions (minutes, not days). It uses about 95% of the firmware space, so another scene of this size does not fit.
+
 ## Controls (optional)
 
 `python tools/controller.py COM7` opens a small window that sends the keyboard state over serial. Arrows/WASD move, Ctrl or Enter fires, Space opens doors, Esc is the menu, Tab is the map, F1 hides the time/weather bands.

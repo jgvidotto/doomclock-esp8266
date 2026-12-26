@@ -25,6 +25,15 @@ void glue_lcd_window(int x0, int y0, int x1, int y1) {
   cmd(0x2C);
 }
 void glue_lcd_write(const uint8_t *buf, int n) { SPI.writeBytes(buf, n); }
+// Sends up to 64 bytes (whole words) without waiting for the end, so the caller can compute the next piece meanwhile.
+void glue_lcd_push(const uint32_t *w, int bytes) {
+  while (SPI1CMD & SPIBUSY) {}
+  uint32_t bits = bytes * 8 - 1;
+  SPI1U1 = (SPI1U1 & ~((SPIMMOSI << SPILMOSI) | (SPIMMISO << SPILMISO))) | (bits << SPILMOSI) | (bits << SPILMISO);
+  volatile uint32_t *f = &SPI1W0; for (int i = 0; i < bytes / 4; i++) f[i] = w[i];
+  SPI1CMD |= SPIBUSY;
+}
+void glue_lcd_sync(void) { while (SPI1CMD & SPIBUSY) {} }       // before touching the DC pin again
 void glue_lcd_rect(int x0, int y0, int x1, int y1, uint16_t c) {
   glue_lcd_window(x0, y0, x1, y1); uint8_t p[2] = { (uint8_t)(c >> 8), (uint8_t)c }; SPI.writePattern(p, 2, (uint32_t)(x1 - x0 + 1) * (y1 - y0 + 1));
 }
@@ -46,7 +55,9 @@ void setup() {
   info_boot();         // internet mode: fetches time and weather and reboots (no return). Doom mode: returns here.
   wifi_set_opmode_current(NULL_MODE); wifi_fpm_set_sleep_type(MODEM_SLEEP_T); wifi_fpm_open(); wifi_fpm_do_sleep(0xFFFFFFF); delay(1);
   Serial.printf_P(PSTR("\n[doom] start, built " __DATE__ " " __TIME__ ", free heap %u\n"), ESP.getFreeHeap());
+#ifndef CLOCK_FACE       // clock-only builds never get here: leaving Doom out of the link frees ~35 KB of RAM
   ESP.wdtDisable();
   doom_main_entry();   // does not return
+#endif
 }
 void loop() {}

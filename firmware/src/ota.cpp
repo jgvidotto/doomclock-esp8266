@@ -143,6 +143,55 @@ static void session(WiFiClient &c, bool busy) {
   free(buf);
 }
 
+// The PC said hello: opens the TCP server, answers and waits for the connection. u is closed.
+static void hello(WiFiUDP &u, bool busy) {
+  IPAddress pc = u.remoteIP();
+  WiFiServer srv(OTA_PORT); srv.begin();            // listen before answering: the PC connects right away
+  u.beginPacket(pc, u.remotePort()); u.printf_P(PSTR("DOOMCLOCK!1 busy=%d\n"), busy ? 1 : 0); u.endPacket();
+  u.stop();
+  Serial.printf_P(PSTR("[ota] PC found at %s\n"), pc.toString().c_str());
+  uint32_t t1 = millis();
+  while (millis() - t1 < 5000) {
+    WiFiClient c = srv.accept();
+    if (c) {
+      if (c.remoteIP() == pc) { session(c, busy); c.stop(); srv.stop(); Serial.println(F("[ota] session failed")); ESP.restart(); }
+      c.stop();
+    }
+    delay(5);
+  }
+  srv.stop();
+}
+
+#ifdef CLOCK_FACE
+// Clock-only builds keep Wi-Fi on: call this often, it returns at once when nobody is calling.
+// Besides the updater it answers "DOOMCLOCK?S" (status line) and "DOOMCLOCK?P" (screenshot, see tools/clockshot.py).
+// "DOOMCLOCK?D hour minute code temp scene seconds" shows a made-up weather for a while (tools/weatherdemo.py).
+extern "C" { int face_demo[6]; uint32_t face_demo_until; }
+extern "C" void ota_poll(void (*status)(char *, int), void (*line)(int, uint16_t *)) {
+  static WiFiUDP *u = nullptr;
+  if (!u) { u = new WiFiUDP; if (!u->begin(OTA_PORT)) { delete u; u = nullptr; return; } }
+  if (u->parsePacket() <= 0) return;
+  char b[48]; int k = u->read(b, sizeof b - 1); b[k > 0 ? k : 0] = 0;
+  if (!strcmp_P(b, PSTR("DOOMCLOCK?1"))) { hello(*u, false); delete u; u = nullptr; }
+  else if (!strcmp_P(b, PSTR("DOOMCLOCK?S"))) {
+    char t[128]; status(t, sizeof t);
+    u->beginPacket(u->remoteIP(), u->remotePort()); u->print(t); u->endPacket();
+  } else if (!strncmp_P(b, PSTR("DOOMCLOCK?D "), 12)) {
+    int v[6], n = 0; char *p = b + 12, *e;
+    while (n < 6) { long q = strtol(p, &e, 10); if (e == p) break; v[n++] = q; p = e; }
+    bool ok = n == 6 && v[0] >= 0 && v[0] < 24 && v[1] >= 0 && v[1] < 60 && v[2] >= 0 && v[2] < 100 && v[3] > -100 && v[3] < 100 && v[4] >= 0 && v[4] < 3 && v[5] >= 0 && v[5] <= 600;
+    if (ok) { memcpy(face_demo, v, sizeof v); face_demo_until = v[5] ? (millis() + v[5] * 1000) | 1 : 0; }
+    u->beginPacket(u->remoteIP(), u->remotePort()); u->print(ok ? F("ok") : F("bad")); u->endPacket();
+  } else if (line && !strcmp_P(b, PSTR("DOOMCLOCK?P"))) {
+    IPAddress ip = u->remoteIP(); int port = u->remotePort(); uint16_t px[241];
+    for (int y = 0; y < 240; y++) {
+      px[0] = y; line(y, px + 1);
+      u->beginPacket(ip, port); u->write((const uint8_t *)px, sizeof px); u->endPacket(); delay(2);
+    }
+  }
+}
+#endif
+
 // Called in internet mode with Wi-Fi connected. Waits window_ms for the PC (0 = forever).
 // Returns if the PC didn't show up or the session failed; on success the clock reboots.
 extern "C" void ota_listen(uint32_t window_ms, bool busy) {
@@ -153,21 +202,7 @@ extern "C" void ota_listen(uint32_t window_ms, bool busy) {
     if (u.parsePacket() > 0) {
       char b[16]; int k = u.read(b, sizeof b - 1); b[k > 0 ? k : 0] = 0;
       if (!strcmp_P(b, PSTR("DOOMCLOCK?1"))) {
-        IPAddress pc = u.remoteIP();
-        WiFiServer srv(OTA_PORT); srv.begin();            // listen before answering: the PC connects right away
-        u.beginPacket(pc, u.remotePort()); u.printf_P(PSTR("DOOMCLOCK!1 busy=%d\n"), busy ? 1 : 0); u.endPacket();
-        u.stop();
-        Serial.printf_P(PSTR("[ota] PC found at %s\n"), pc.toString().c_str());
-        uint32_t t1 = millis();
-        while (millis() - t1 < 5000) {
-          WiFiClient c = srv.accept();
-          if (c) {
-            if (c.remoteIP() == pc) { session(c, busy); c.stop(); srv.stop(); Serial.println(F("[ota] session failed")); ESP.restart(); }
-            c.stop();
-          }
-          delay(5);
-        }
-        srv.stop();
+        hello(u, busy);
         return;
       }
     }
