@@ -17,7 +17,7 @@ The original DOOM running on an off-the-shelf "Smart Weather Clock": an ESP-12F 
 
 - **Engine:** [MG21DOOM](https://next-hack.com/index.php/2021/06/12/lets-port-doom-to-an-ikea-tradfri-lamp/) by next-hack, a DOOM port for very low-RAM chips, adapted here to the ESP8266.
 - **Memory:** the zone heap gets ~30 KB. Levels, graphics and menus stay in flash and are read on demand. Static RAM is ~50 KB of 80 KB.
-- **Wi-Fi and the game don't fit together.** On boot (and every 30 min if nobody is playing), the clock starts in "internet mode": joins the Wi-Fi network already saved in flash, gets the time from the HTTP `Date` header and the weather from [Open-Meteo](https://open-meteo.com/), stores both in RTC memory and reboots into DOOM without Wi-Fi.
+- **Wi-Fi and the game don't fit together.** On boot (and every 30 min if nobody is playing), the clock starts in "internet mode": joins the Wi-Fi network already saved in flash, gets the time from the HTTP `Date` header and the weather from the nearest airport's report (METAR), with [Open-Meteo](https://open-meteo.com/) as the fallback, stores both in RTC memory and reboots into DOOM without Wi-Fi.
 - **Flash layout:** firmware `0x000000` (≤ 640 KB), engine data cache `0x0A0000–0x0FFFFF`, spare `0x100000`, menu graphics `0x140000`, reduced WAD `0x160000`, updater state `0x3FA000` (see `firmware/include/flash_layout.h`).
 - **Stability:** when memory runs short, the renderer reuses structures instead of failing; fatal engine errors reboot straight back into the game (after three in a row it goes through internet mode, so the Wi-Fi updater can still reach it).
 - Only E1M1 fits. E1M3 and E1M5 need ~44–53 KB of zone in the simulator; the clock has ~30 KB.
@@ -55,7 +55,7 @@ python ../tools/mkmenu.py doom1.wad ../../MG21DOOM/mg21wadutil/gbadoom.wad menu_
 python ../tools/flash.py COM7 wad_clock.bin menu_graphics.bin
 ```
 
-`mkmenu.py` also regenerates `lib/doom/src/menu_graphics.h`. The weather location is set by `LAT`, `LON` and `TZ_OFFSET` in `firmware/src/info.cpp`. The firmware uses the Wi-Fi network the original firmware saved; on a blank chip you need to add credentials yourself.
+`mkmenu.py` also regenerates `lib/doom/src/menu_graphics.h`. The weather location is set by `LAT`, `LON`, `TZ_OFFSET`, `METAR_STATION` and `METAR_NETWORK` in `firmware/src/info.cpp` (an empty station uses only Open-Meteo, which is a forecast model, not a measurement). The firmware uses the Wi-Fi network the original firmware saved; on a blank chip you need to add credentials yourself.
 
 ## Updating over Wi-Fi
 
@@ -104,7 +104,7 @@ python ../tools/ota.py --firmware .pio/build/show/firmware.bin
 - `python tools/clockshot.py <clock IP> shot.png` reads the status and a screenshot from the `show` and `cyber` builds. Like the updater, these commands have no password: anyone on the local network can use them.
 - All the scene art is original. `tools/mkscenes.py` regenerates `scenes_art.h`; it needs numpy and the vehicle renders, made first with `blender -b --factory-startup -P tools/render_wagon.py -- tools/wagon`.
 
-**Status:** the `show` build has run on the real clock only for short sessions (minutes, not days). It uses about 95% of the firmware space, so another scene of this size does not fit.
+**Status:** the `show` build has run on the real clock for 3.7 days in a row without a restart (before the airport reports were added). It uses about 95% of the firmware space, so another scene of this size does not fit.
 
 ## Controls (optional)
 
@@ -120,6 +120,6 @@ python ../tools/ota.py --firmware .pio/build/show/firmware.bin
 
 - DOOM engine: id Software, released under GPL-2.0.
 - MG21DOOM port: Nicola Wrachien ([next-hack](https://next-hack.com/)), GPL-2.0. The files in `firmware/lib/doom` are derived from it. Main changes for this hardware: ESP8266 platform layer (`esp_platform.c`, `glue.cpp`, `esp_stack.S`), flash/RAM pointer re-basing, 32-line display blocks, menu graphics at native size, overflow handling that reuses structures instead of halting, attract mode.
-- Weather: Open-Meteo.
+- Weather: airport reports through the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/); Open-Meteo.
 - This repository is licensed under GPL-2.0 (see `LICENSE`).
 - DOOM is a trademark of id Software. The game data (WAD) is not included and is not covered by this license.

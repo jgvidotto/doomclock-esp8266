@@ -1,8 +1,9 @@
 // Time, date and weather in the black bands of the screen (y 0-23 and 216-239), around Doom.
 //
 // Wi-Fi doesn't fit in RAM together with Doom, so the clock alternates between two modes:
-//  - internet mode (at power-on, and every 30 min): joins the saved network, gets the weather for
-//    Londrina from Open-Meteo and the time from the Date header of the same response, stores it all
+//  - internet mode (at power-on, and every 30 min): joins the saved network, gets the time from
+//    the Date header and the weather measured at the nearest airport (METAR, through the Iowa Environmental
+//    Mesonet; Open-Meteo's forecast model is the fallback and gives the day's high and low), stores it all
 //    in RTC memory (survives a reset) and reboots;
 //  - Doom mode: no Wi-Fi, keeps time with the internal clock starting from what was left in RTC.
 // While the PC controller is in use, the 30 min refresh waits until the game is idle.
@@ -21,6 +22,7 @@ void glue_lcd_sync(void);
 void glue_lcd_rect(int x0, int y0, int x1, int y1, uint16_t c);
 }
 #include "font10x18.h"
+#include "metar.h"
 #ifdef FACE_CYBER
 #include "cyber.h"
 #elif defined(CLOCK_FACE)
@@ -30,6 +32,9 @@ void glue_lcd_rect(int x0, int y0, int x1, int y1, uint16_t c);
 #define TZ_OFFSET   (-3 * 3600)          // Londrina: UTC-3, no DST
 #define LAT "-23.30"
 #define LON "-51.17"
+#define METAR_STATION "SBLO"             // nearest airport (ICAO code); "" = use only Open-Meteo
+#define METAR_NETWORK "BR__ASOS"         // its network at mesonet.agron.iastate.edu
+#define METAR_MAX_AGE 100                // minutes; airports report every hour, and at once when the weather turns
 #define REFRESH_MS  (30UL * 60 * 1000)   // refresh weather every 30 min
 #define CTRL_IDLE_S 120                  // only reboot if the controller has been idle for 2 min
 
@@ -203,33 +208,61 @@ static bool parse_date(const char *p, uint32_t *out) {   // "Mon, 14 Dec 2026 18
 
 static void (*idle)() = nullptr;             // called while waiting for the server (keeps the animation going)
 
-static bool fetch_weather() {
+// Asks a server for a page over plain HTTP; the answer (headers included) must be freed. The Date header sets the clock.
+static char *http_get(const char *host, const __FlashStringHelper *path, bool *got_time) {
   WiFiClient c;
-  if (!c.connect("api.open-meteo.com", 80)) { Serial.println("[info] could not connect to the weather server"); return false; }
-  c.print(F("GET /v1/forecast?latitude=" LAT "&longitude=" LON
-            "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min"
-            "&timezone=America%2FSao_Paulo&forecast_days=1 HTTP/1.0\r\nHost: api.open-meteo.com\r\nConnection: close\r\n\r\n"));
-  const int MAX = 2048; char *buf = (char *)malloc(MAX + 1); if (!buf) return false;
+  if (!c.connect(host, 80)) { Serial.printf("[info] could not connect to %s\n", host); return nullptr; }
+  c.print(F("GET ")); c.print(path); c.print(F(" HTTP/1.0\r\nHost: ")); c.print(host); c.print(F("\r\nConnection: close\r\n\r\n"));
+  const int MAX = 2560; char *buf = (char *)malloc(MAX + 1); if (!buf) return nullptr;
   int n = 0; uint32_t t0 = millis();
   while ((c.connected() || c.available()) && millis() - t0 < 8000 && n < MAX) {
     int k = c.read((uint8_t *)buf + n, MAX - n); if (k > 0) n += k; else if (idle) idle(); else delay(10);
   }
   buf[n] = 0; c.stop();
-  bool ok = false; uint32_t utc;
-  const char *p = strstr(buf, "Date: ");
-  if (p && parse_date(p + 6, &utc)) { rtc.epoch = utc + TZ_OFFSET + 1; rtc.have_time = 1; ok = true; }   // +1 s: reboot time
-  const char *cur = strstr(buf, "\"current\":{");
+  uint32_t utc; const char *p = strstr(buf, "Date: ");
+  if (p && parse_date(p + 6, &utc)) { rtc.epoch = utc + TZ_OFFSET + 1; rtc.have_time = 1; *got_time = true; }   // +1 s: reboot time
+  Serial.printf("[info] %s: %d bytes\n", host, n);
+  return buf;
+}
+static int utc_day_of_month(uint32_t utc) {          // civil_from_days
+  uint32_t z = utc / 86400 + 719468, doe = z % 146097, yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+  return doy - (153 * mp + 2) / 5 + 1;
+}
+static char weather_from = '-';                      // shown by the status command: M = measured (METAR), F = forecast model
+
+static bool fetch_weather() {
+  bool ok = false, model = false;
+  char *buf = http_get("api.open-meteo.com", F("/v1/forecast?latitude=" LAT "&longitude=" LON
+            "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min"
+            "&timezone=America%2FSao_Paulo&forecast_days=1"), &ok);
+  const char *cur = buf ? strstr(buf, "\"current\":{") : nullptr;
   if (cur) {
     const char *t = strstr(cur, "\"temperature_2m\":"), *w = strstr(cur, "\"weather_code\":");
     const char *hi = strstr(buf, "\"temperature_2m_max\":["), *lo = strstr(buf, "\"temperature_2m_min\":[");
     if (t && w && hi && lo) {
       rtc.temp10 = parse_num10(t + 17); rtc.code = atoi(w + 15);
       rtc.tmax10 = parse_num10(hi + 22); rtc.tmin10 = parse_num10(lo + 22);
-      rtc.have_weather = 1;
+      rtc.have_weather = 1; model = true; weather_from = 'F';
     }
   }
-  Serial.printf("[info] response %d bytes, time %s, weather %s\n", n, rtc.have_time ? "ok" : "failed", cur ? "ok" : "failed");
   free(buf);
+  // the model often invents rain (or misses it), so what the airport really sees wins
+  if (METAR_STATION[0] && (buf = http_get("mesonet.agron.iastate.edu", F("/json/current.py?station=" METAR_STATION "&network=" METAR_NETWORK), &ok))) {
+    const char *raw = strstr(buf, "\"raw\": \""); Metar m;
+    if (raw && rtc.have_time && metar_parse(raw + 8, &m)) {
+      uint32_t utc = rtc.epoch - TZ_OFFSET; int age = metar_age(&m, utc_day_of_month(utc), utc / 60 % 1440);
+      if (age >= 0 && age <= METAR_MAX_AGE && m.has_temp && m.has_code) {
+        rtc.temp10 = m.temp * 10; rtc.code = m.code; weather_from = 'M';
+        if (!model && !rtc.have_weather) rtc.tmax10 = rtc.tmin10 = rtc.temp10;
+        if (rtc.temp10 > rtc.tmax10) rtc.tmax10 = rtc.temp10;
+        if (rtc.temp10 < rtc.tmin10) rtc.tmin10 = rtc.temp10;
+        rtc.have_weather = 1;
+      }
+      Serial.printf("[info] airport report: %d min old, code %d, %d C\n", age, m.code, m.temp);
+    }
+    free(buf);
+  }
   return ok;
 }
 
@@ -254,8 +287,8 @@ static int stat_scene = 0, stat_last = -1, stat_by[3], stat_worst[3];
 #endif
 static void face_status(char *o, int n) {
 #ifdef FACE_SHOW
-  snprintf_P(o, n, PSTR("scene=%d fps*10=%d/%d/%d ms=%d/%d/%d heap=%u block=%u up=%lus reset=%d"), stat_scene, stat_by[0], stat_by[1], stat_by[2], stat_worst[0], stat_worst[1], stat_worst[2],
-             ESP.getFreeHeap(), ESP.getMaxFreeBlockSize(), millis() / 1000, (int)ESP.getResetInfoPtr()->reason); return;
+  snprintf_P(o, n, PSTR("scene=%d fps*10=%d/%d/%d ms=%d/%d/%d heap=%u block=%u up=%lus reset=%d wx=%c%d,%d"), stat_scene, stat_by[0], stat_by[1], stat_by[2], stat_worst[0], stat_worst[1], stat_worst[2],
+             ESP.getFreeHeap(), ESP.getMaxFreeBlockSize(), millis() / 1000, (int)ESP.getResetInfoPtr()->reason, weather_from, (int)rtc.code, (int)rtc.temp10); return;
 #endif
   uint32_t e = now_epoch() % 86400;
   snprintf_P(o, n, PSTR("fps=%d.%d max_ms=%d heap=%u block=%u up=%lus time=%02u:%02u:%02u reset=%d built " __DATE__ " " __TIME__), stat_fps10 / 10, stat_fps10 % 10,
